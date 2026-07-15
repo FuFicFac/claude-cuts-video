@@ -151,7 +151,14 @@ def main() -> int:
                  if args.export_types else None)
         fps_val = meta.get("fps") or 30.0
         text = export_mod.export(report_data, fmt=args.export, types=types, fps=fps_val)
-        out_path = work / f"markers.{ext}"
+        # Marker file lives next to the source video with the SAME basename
+        # (e.g. clip.mp4 -> clip.edl), so it's right there when you open the
+        # folder in your editor. URL sources have no local original, so those
+        # fall back to the work dir.
+        if not url:
+            out_path = Path(args.source).expanduser().resolve().with_suffix(f".{ext}")
+        else:
+            out_path = work / f"markers.{ext}"
         out_path.write_text(text, encoding="utf-8")
         print(f"[watch] wrote {args.export} markers → {out_path}", file=sys.stderr)
     return 0

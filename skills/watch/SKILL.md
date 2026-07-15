@@ -64,7 +64,7 @@ Flags:
 - `--whisper-model NAME` — local model; defaults to the best already-cached model. Never triggers a download.
 - `--cloud groq|openai` — which cloud backend if cloud is used.
 - `--analyze` — run measured signal analysis (black/frozen/silence) and add a `## Signal analysis` section.
-- `--export resolve-edl|premiere-csv|fcpxml|xml` — also write an editor marker file (scene cuts, dead-air, transcript) into the work dir. **DaVinci Resolve (`resolve-edl`) is the primary target.**
+- `--export resolve-edl|premiere-csv|fcpxml|xml` — also write an editor marker file (scene cuts, dead-air, transcript). For a **local video** it is written **next to the source file with the same basename** (`clip.mp4` → `clip.edl`), so it sits right beside the video in your editor's folder. (URL sources go to the work dir.) **DaVinci Resolve (`resolve-edl`) is the primary target.**
 - `--export-types scene,silence,speech[,black,frozen]` — which marker types to export (default `scene,silence,speech`).
 - `--no-dedup` — keep near-duplicate frames.
 - `--out-dir DIR` / `--json` — working dir / write a `report.json` sidecar.
@@ -78,8 +78,9 @@ Turn a watched video into timeline markers for an editor. Scene changes, dead-ai
 python3 "$SKILL_DIR/scripts/watch.py" "my-cut.mov" --analyze --export resolve-edl
 ```
 
-Import the resulting `markers.edl` in Resolve via **File ▸ Import ▸ Timeline
-Markers from EDL**. Premiere (`premiere-csv`) and Final Cut (`fcpxml`) are also
+The `.edl` is written next to your video with the same name (`my-cut.mov` →
+`my-cut.edl`). Import it in Resolve via **File ▸ Import ▸ Timeline Markers from
+EDL**. Premiere (`premiere-csv`) and Final Cut (`fcpxml`) are also
 supported — full per-editor import steps are in `docs/EDITOR-INTEGRATION.md`. For
 render-QA on talking-head / screen recordings, add `--export-types
 scene,silence,speech,black,frozen` to also mark dropped/frozen frames.

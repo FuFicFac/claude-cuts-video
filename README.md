@@ -62,7 +62,7 @@ points — for your editor:
 /watch my-cut.mov --analyze --export resolve-edl
 ```
 
-Import the `markers.edl` in Resolve (**File ▸ Import ▸ Timeline Markers from EDL**).
+The marker file is written **next to your video with the same name** (`my-cut.mov` → `my-cut.edl`), so it's right there when you open the folder. Import it in Resolve (**File ▸ Import ▸ Timeline Markers from EDL**).
 **Premiere** (`premiere-csv`) and **Final Cut** (`fcpxml`) are supported too — see
 [`docs/EDITOR-INTEGRATION.md`](docs/EDITOR-INTEGRATION.md) for per-editor steps.
 
