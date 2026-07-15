@@ -244,6 +244,23 @@ def test_tc_roundtrip():
     assert tc == "00:01:05:15"
 
 
+def test_edl_no_frame_collisions():
+    # two markers on the SAME start frame must be nudged apart in the EDL
+    rpt = {"frames": [{"timestamp": 0.0, "reason": "first-frame"}],
+           "segments": [{"start": 0.0, "end": 4.0, "text": "hi"}],
+           "analysis": {"silence": [{"start": 0.0, "end": 1.0}], "black": [], "frozen": []}}
+    import re as _re
+    edl = export_mod.export(rpt, fmt="resolve-edl", fps=30.0)
+    rec_ins = _re.findall(r"^\d{3}\s+001\s+V\s+C\s+(\S+)", edl, _re.M)
+    assert len(rec_ins) == len(set(rec_ins)), f"duplicate record TCs: {rec_ins}"
+
+
+def test_unique_frame_positions_strictly_increasing():
+    ms = [{"start": 0.0}, {"start": 0.0}, {"start": 0.0}, {"start": 1.0}]
+    pos = export_mod.unique_frame_positions(ms, 30.0)
+    assert pos == sorted(pos) and len(pos) == len(set(pos))
+
+
 # --------------------------------------------------------------- e2e
 def test_watch_e2e(fixture_video, tmp_path):
     out = subprocess.run(

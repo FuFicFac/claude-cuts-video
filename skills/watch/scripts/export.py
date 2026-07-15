@@ -57,10 +57,36 @@ def tc_from_seconds(seconds: float, fps: float, base_frames: int = 0) -> str:
     return f"{h:02d}:{m:02d}:{s:02d}:{f:02d}"
 
 
+def tc_from_frames(frames: int, fps: float) -> str:
+    fps_i = int(round(fps)) or 30
+    f = frames % fps_i
+    total_s = frames // fps_i
+    s = total_s % 60
+    m = (total_s // 60) % 60
+    h = total_s // 3600
+    return f"{h:02d}:{m:02d}:{s:02d}:{f:02d}"
+
+
 def frames_from_tc(tc: str, fps: float) -> int:
     fps_i = int(round(fps)) or 30
     h, m, s, f = (int(x) for x in tc.split(":"))
     return ((h * 3600 + m * 60 + s) * fps_i) + f
+
+
+def unique_frame_positions(markers: list[dict], fps: float) -> list[int]:
+    """Frame position for each marker, guaranteed strictly increasing so no two
+    markers collide on the same frame (Resolve can't hold two markers per frame).
+    Markers must already be sorted by start time."""
+    fps_i = int(round(fps)) or 30
+    positions: list[int] = []
+    last = -1
+    for m in markers:
+        pos = int(round(float(m["start"]) * fps_i))
+        if pos <= last:
+            pos = last + 1
+        last = pos
+        positions.append(pos)
+    return positions
 
 
 # ---------------------------------------------------------------- collect
@@ -125,13 +151,16 @@ def to_resolve_edl(report: dict, markers: list[dict], fps: float,
                    start_tc: str = "01:00:00:00", title: str = "watch markers") -> str:
     base = frames_from_tc(start_tc, fps)
     fps_i = int(round(fps)) or 30
+    # Assign each marker a unique frame so none collide on import (Resolve can't
+    # place two markers on the same frame).
+    positions = unique_frame_positions(markers, fps)
     lines = [f"TITLE: {title}", "FCM: NON-DROP FRAME", ""]
-    for i, m in enumerate(markers, start=1):
-        rec_in = tc_from_seconds(m["start"], fps, base_frames=base)
+    for i, (m, pos) in enumerate(zip(markers, positions), start=1):
         dur_frames = 1
         if m["end"] is not None:
-            dur_frames = max(1, int(round((float(m["end"]) - m["start"]) * fps_i)))
-        rec_out = tc_from_seconds(m["start"] + dur_frames / fps_i, fps, base_frames=base)
+            dur_frames = max(1, int(round((float(m["end"]) - float(m["start"])) * fps_i)))
+        rec_in = tc_from_frames(base + pos, fps)
+        rec_out = tc_from_frames(base + pos + dur_frames, fps)
         color = RESOLVE_COLORS.get(m["type"], "ResolveColorBlue")
         name = _label(m["type"], m["text"]).replace("|", "/")
         lines.append(f"{i:03d}  001      V     C        {rec_in} {rec_out} {rec_in} {rec_out}")
