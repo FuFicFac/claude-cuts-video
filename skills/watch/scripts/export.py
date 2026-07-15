@@ -330,12 +330,125 @@ def to_fcp7_xml(report: dict, markers: list[dict], fps: float) -> str:
     return "\n".join(L)
 
 
+def kept_segments(duration: float, silences: list[dict], *,
+                  pad: float = 0.2, min_removable: float = 0.3) -> list[tuple]:
+    """Return (start, end) spans of the video to KEEP after removing dead air.
+
+    Each silence is shrunk by `pad` seconds on each side (so we never clip the
+    edge of a word), and only removed if what remains is at least
+    `min_removable` seconds — short natural pauses are left in.
+    """
+    cuts = []
+    for s in sorted(silences or [], key=lambda x: float(x.get("start", 0))):
+        a = float(s.get("start", 0)) + pad
+        b = float(s.get("end", 0)) - pad
+        if b - a >= min_removable:
+            cuts.append((max(0.0, a), min(duration, b)))
+    merged = []
+    for a, b in sorted(cuts):
+        if merged and a <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    kept, prev = [], 0.0
+    for a, b in merged:
+        if a > prev:
+            kept.append((prev, a))
+        prev = max(prev, b)
+    if prev < duration:
+        kept.append((prev, duration))
+    return [(a, b) for a, b in kept if b - a > 0.05]
+
+
+def to_fcp7_cut(report: dict, markers: list[dict], fps: float) -> str:
+    """FCP7 xmeml timeline with the dead air CUT OUT — the kept segments laid
+    back-to-back into a tightened edit (same idea as ButterCut). Needs a local
+    source file and `--analyze` silence data in the report."""
+    src = report.get("source")
+    if not src or not Path(str(src)).exists():
+        raise SystemExit("fcp7-cut export needs a local source video file")
+    m = _probe_media(str(src))
+    vfps = m["fps"] or fps or 24.0
+    timebase = int(round(vfps))
+    ntsc = "TRUE" if abs(vfps - round(vfps)) > 0.01 else "FALSE"
+    total = m["duration"] or float(report.get("duration") or 0.0)
+    src_dur_f = max(1, int(round(total * vfps)))
+    filename = Path(str(src)).name
+    title = (report.get("info") or {}).get("title") or filename
+    pathurl = "file://localhost" + pathname2url(str(Path(str(src)).resolve()))
+    has_audio = m["has_audio"]
+
+    silences = (report.get("analysis") or {}).get("silence") or []
+    segs = kept_segments(total, silences)
+    if not segs:
+        segs = [(0.0, total)]
+
+    def e(s):
+        return _xesc(str(s))
+
+    rate_xml = f"<rate><timebase>{timebase}</timebase><ntsc>{ntsc}</ntsc></rate>"
+    chars = (f"<samplecharacteristics>{rate_xml}<width>{m['width']}</width>"
+             f"<height>{m['height']}</height><anamorphic>FALSE</anamorphic>"
+             f"<pixelaspectratio>square</pixelaspectratio><fielddominance>none</fielddominance>"
+             f"</samplecharacteristics>")
+    audio_media = (f"<audio><samplecharacteristics><samplerate>{m['audio_rate']}</samplerate>"
+                   f"<sampledepth>16</sampledepth></samplecharacteristics></audio>" if has_audio else "")
+    file_inner = (f"<name>{e(filename)}</name><pathurl>{e(pathurl)}</pathurl>{rate_xml}"
+                  f"<duration>{src_dur_f}</duration>"
+                  f"<timecode>{rate_xml}<frame>0</frame><displayformat>NDF</displayformat></timecode>"
+                  f"<media><video>{chars}</video>{audio_media}</media>")
+
+    # Build clip payloads: each kept span becomes a clipitem laid back-to-back.
+    payloads, tl = [], 0
+    for i, (a, b) in enumerate(segs):
+        dur_f = max(1, int(round((b - a) * vfps)))
+        src_in = int(round(a * vfps))
+        payloads.append({"n": i + 1, "src_in": src_in, "src_out": src_in + dur_f,
+                         "tl_start": tl, "tl_end": tl + dur_f, "dur": dur_f})
+        tl += dur_f
+    seq_dur = tl or src_dur_f
+
+    def _links(p):
+        return (f'<link><linkclipref>clipitem-video-{p["n"]}</linkclipref><mediatype>video</mediatype>'
+                f'<trackindex>1</trackindex><clipindex>{p["n"]}</clipindex></link>'
+                f'<link><linkclipref>clipitem-audio-{p["n"]}</linkclipref><mediatype>audio</mediatype>'
+                f'<trackindex>1</trackindex><clipindex>{p["n"]}</clipindex><groupindex>1</groupindex></link>')
+
+    def _clipitem(kind, p):
+        cid = f'clipitem-{kind}-{p["n"]}'
+        st = "video" if kind == "video" else "audio"
+        return (f'<clipitem id="{cid}"><name>{e(filename)}</name><enabled>TRUE</enabled>'
+                f'<duration>{p["dur"]}</duration><start>{p["tl_start"]}</start><end>{p["tl_end"]}</end>'
+                f'<in>{p["src_in"]}</in><out>{p["src_out"]}</out>'
+                f'<file id="file-1">{file_inner}</file>'
+                f'<sourcetrack><mediatype>{st}</mediatype><trackindex>1</trackindex></sourcetrack>'
+                f'{_links(p)}</clipitem>')
+
+    L = ['<?xml version="1.0" encoding="UTF-8"?>', "<!DOCTYPE xmeml>", '<xmeml version="5">',
+         '<sequence id="sequence-1">',
+         f"<name>{e(title)} — watch cut</name><duration>{seq_dur}</duration>{rate_xml}",
+         f"<in>0</in><out>{seq_dur}</out>",
+         f"<timecode>{rate_xml}<frame>0</frame><displayformat>NDF</displayformat></timecode>",
+         "<media>", f"<video><format>{chars}</format><track>"]
+    L += [_clipitem("video", p) for p in payloads]
+    L += ["</track></video>"]
+    if has_audio:
+        L += ["<audio><numOutputChannels>2</numOutputChannels>"
+              f"<format><samplecharacteristics><samplerate>{m['audio_rate']}</samplerate>"
+              "<sampledepth>16</sampledepth></samplecharacteristics></format><track>"]
+        L += [_clipitem("audio", p) for p in payloads]
+        L += ["</track></audio>"]
+    L += ["</media>", "</sequence>", "</xmeml>", ""]
+    return "\n".join(L)
+
+
 FORMATS = {
     "xml": ("xml", to_xml),
     "resolve-edl": ("edl", to_resolve_edl),
     "premiere-csv": ("csv", to_premiere_csv),
     "fcpxml": ("fcpxml", to_fcpxml),
     "fcp7-xml": ("xml", to_fcp7_xml),
+    "fcp7-cut": ("xml", to_fcp7_cut),
 }
 
 

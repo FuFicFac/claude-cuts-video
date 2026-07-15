@@ -233,6 +233,29 @@ def test_export_fcpxml_parses():
     m.parseString(out)
 
 
+def test_kept_segments_removes_dead_air():
+    # 10s clip, silence 4-6s -> kept [0,4.2] and [5.8,10] (0.2s pad each side)
+    segs = export_mod.kept_segments(10.0, [{"start": 4.0, "end": 6.0}])
+    assert len(segs) == 2
+    total_kept = sum(b - a for a, b in segs)
+    assert total_kept < 10.0  # dead air was removed
+    # short pauses below the removable threshold stay in
+    segs2 = export_mod.kept_segments(10.0, [{"start": 4.0, "end": 4.3}])
+    assert len(segs2) == 1  # nothing removed
+
+
+def test_export_fcp7_cut(fixture_video):
+    import xml.dom.minidom as m
+    rpt = {"source": fixture_video, "info": {"title": "cut"}, "duration": 12.0,
+           "analysis": {"silence": [{"start": 3.0, "end": 6.0}], "black": [], "frozen": []}}
+    out = export_mod.export(rpt, fmt="fcp7-cut")
+    doc = m.parseString(out)
+    clips = doc.getElementsByTagName("clipitem")
+    assert len(clips) >= 2                     # cut into multiple segments
+    seq_dur = int(doc.getElementsByTagName("duration")[0].firstChild.data)
+    assert seq_dur < int(round(12.0 * 24))     # timeline is shorter than the source
+
+
 def test_export_fcp7_xml(fixture_video):
     import xml.dom.minidom as m
     rpt = {"source": fixture_video, "info": {"title": "fix"}, "duration": 12.0,

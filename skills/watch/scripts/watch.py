@@ -46,8 +46,8 @@ def main() -> int:
     ap.add_argument("--no-dedup", action="store_true")
     ap.add_argument("--analyze", action="store_true")
     ap.add_argument("--json", action="store_true")
-    ap.add_argument("--export", choices=["xml", "resolve-edl", "premiere-csv", "fcpxml", "fcp7-xml"],
-                    default=None, help="Also write an editor marker file. fcp7-xml is the reliable Resolve/Premiere path (a real timeline with the video + markers).")
+    ap.add_argument("--export", choices=["xml", "resolve-edl", "premiere-csv", "fcpxml", "fcp7-xml", "fcp7-cut"],
+                    default=None, help="Editor output. fcp7-cut = a tightened timeline with dead air removed (needs --analyze). fcp7-xml = full clip + markers. Both import into Resolve/Premiere.")
     ap.add_argument("--export-types", default=None,
                     help="Comma list of marker types to export (default: scene,silence,speech).")
     args = ap.parse_args()
