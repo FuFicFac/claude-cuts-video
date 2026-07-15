@@ -1,5 +1,5 @@
 {
-  "name": "watch-with-claude",
+  "name": "claude-cuts-video",
   "metadata": {
     "description": "Give Claude eyes for video. /watch a local file or a URL — it extracts frames and a transcript (local-first, private) and hands it all to Claude."
   },
@@ -15,7 +15,7 @@
       },
       "source": "./",
       "category": "productivity",
-      "homepage": "https://github.com/FuFicFac/watch-with-claude"
+      "homepage": "https://github.com/FuFicFac/claude-cuts-video"
     }
   ]
 }

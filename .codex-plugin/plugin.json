@@ -1,7 +1,7 @@
 {
   "name": "watch",
   "version": "0.1.0",
-  "description": "Watch, with Claude — give any coding agent eyes for video. Extracts frames and a local-first transcript from a file or URL.",
+  "description": "Claude Cuts Video — give any coding agent eyes for video. Extracts frames and a local-first transcript from a file or URL.",
   "skills": [
     {
       "name": "watch",
@@ -9,5 +9,5 @@
     }
   ],
   "license": "MIT",
-  "homepage": "https://github.com/FuFicFac/watch-with-claude"
+  "homepage": "https://github.com/FuFicFac/claude-cuts-video"
 }

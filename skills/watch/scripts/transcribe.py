@@ -26,7 +26,7 @@ from urllib.request import Request, urlopen
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from frames import parse_time  # noqa: E402,F401  (shared time helper, no cycle)
 
-CONFIG_ENV = Path.home() / ".config" / "watch-with-claude" / ".env"
+CONFIG_ENV = Path.home() / ".config" / "claude-cuts-video" / ".env"
 
 GROQ_ENDPOINT = "https://api.groq.com/openai/v1/audio/transcriptions"
 GROQ_MODEL = "whisper-large-v3"
@@ -278,7 +278,7 @@ def _post(endpoint: str, api_key: str, model: str, audio: Path) -> dict:
         {"model": model, "response_format": "verbose_json", "temperature": "0"}, audio)
     headers = {"Authorization": f"Bearer {api_key}",
                "Content-Type": f"multipart/form-data; boundary={boundary}",
-               "User-Agent": "watch-with-claude/1.0 (+python-urllib)"}
+               "User-Agent": "claude-cuts-video/1.0 (+python-urllib)"}
     ctx = ssl.create_default_context()
     for attempt in range(4):
         try:

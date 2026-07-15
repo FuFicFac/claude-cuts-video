@@ -1,12 +1,12 @@
-# Watch, with Claude
+# Claude Cuts Video
 
-**Give Claude — and any coding agent — eyes for video.**
+**Claude watches your talking-head video and cuts out the dead air — into a tightened, editor-ready timeline.**
 
-`/watch` a local file or a URL and Claude reasons about the actual footage: it extracts frames with ffmpeg and a timestamped transcript, then answers questions about what's on screen and what's said.
+Point it at a local file (or a URL): it transcribes locally, finds the dead air and scene changes, and exports a **cut timeline** you drop straight into DaVinci Resolve or Premiere. It can also just *watch* — answer questions about any video from real frames plus a transcript.
 
 **Local-first and private:** transcription runs on *your* machine. No API key required, and your audio never leaves your computer unless you explicitly opt into cloud transcription.
 
-> _Watch, with Claude is an independent community project. It is not affiliated with, endorsed by, or an official product of Anthropic; "Claude" refers to the assistant it's built to work with._
+> _Claude Cuts Video is an independent community project. It is not affiliated with, endorsed by, or an official product of Anthropic; "Claude" refers to the assistant it's built to work with._
 
 ---
 
@@ -18,7 +18,7 @@
 
 ## Install
 
-**Prerequisites** (Watch, with Claude never installs these for you — here are the commands):
+**Prerequisites** (Claude Cuts Video never installs these for you — here are the commands):
 
 ```bash
 # macOS
@@ -32,13 +32,13 @@ pipx install openai-whisper && whisper --model base.en <any-file>   # one-time m
 
 **Claude Code**
 ```
-/plugin marketplace add FuFicFac/watch-with-claude
-/plugin install watch@watch-with-claude
+/plugin marketplace add FuFicFac/claude-cuts-video
+/plugin install watch@claude-cuts-video
 ```
 
 **Agent Skills (Codex, Cursor, Copilot, …)**
 ```
-npx skills add FuFicFac/watch-with-claude -g
+npx skills add FuFicFac/claude-cuts-video -g
 ```
 
 **Manual:** clone the repo and symlink `skills/watch/` into your agent's skills directory.
@@ -82,7 +82,7 @@ Each mode is honest about what it *measures* vs what it *judges* — it won't cl
 
 ## Privacy
 
-Transcription is **local by default**. Your audio only leaves your machine if you pass `--transcribe cloud`, and then only the extracted audio (never the video) goes to the provider whose key you set. Keys are read from your environment or `~/.config/watch-with-claude/.env` and are never logged.
+Transcription is **local by default**. Your audio only leaves your machine if you pass `--transcribe cloud`, and then only the extracted audio (never the video) goes to the provider whose key you set. Keys are read from your environment or `~/.config/claude-cuts-video/.env` and are never logged.
 
 ## How it works
 
@@ -93,7 +93,7 @@ Transcription is **local by default**. Your audio only leaves your machine if yo
 
 ## Credits / Prior art
 
-Watch, with Claude is an independent, local-first adaptation of the video-skill pattern introduced by [`bradautomates/claude-video`](https://github.com/bradautomates/claude-video) (MIT, © Bradley Bonanno). We borrowed its design — the pipeline shape, frame budgets, scene threshold, and dedup approach — and reimplemented it with local-first transcription, no auto-install, production-QA modes, and editor marker export. Thanks to that project.
+Claude Cuts Video is an independent, local-first adaptation of the video-skill pattern introduced by [`bradautomates/claude-video`](https://github.com/bradautomates/claude-video) (MIT, © Bradley Bonanno). We borrowed its design — the pipeline shape, frame budgets, scene threshold, and dedup approach — and reimplemented it with local-first transcription, no auto-install, production-QA modes, and editor marker export. Thanks to that project.
 
 ## License
 

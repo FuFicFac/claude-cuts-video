@@ -1,12 +1,12 @@
 {
   "name": "watch",
   "version": "0.1.0",
-  "description": "Watch, with Claude — give Claude eyes for video. Extracts frames with ffmpeg and a transcript (local Whisper first, private by default) so Claude can answer questions about a local file or a URL, with production/QA modes for reviewing your own renders.",
+  "description": "Claude Cuts Video — give Claude eyes for video. Extracts frames with ffmpeg and a transcript (local Whisper first, private by default) so Claude can answer questions about a local file or a URL, with production/QA modes for reviewing your own renders.",
   "author": {
     "name": "Ekello Harrid"
   },
-  "homepage": "https://github.com/FuFicFac/watch-with-claude",
-  "repository": "https://github.com/FuFicFac/watch-with-claude",
+  "homepage": "https://github.com/FuFicFac/claude-cuts-video",
+  "repository": "https://github.com/FuFicFac/claude-cuts-video",
   "license": "MIT",
   "keywords": ["video", "watch", "transcription", "whisper", "local-first", "private", "frames", "ffmpeg", "yt-dlp", "qa", "production", "multimodal"]
 }

@@ -7,7 +7,7 @@ license: MIT
 user-invocable: true
 ---
 
-# /watch — Watch, with Claude
+# /watch — Claude Cuts Video
 
 You don't have a native video input; this skill gives you one. A set of Python scripts get captions or transcribe locally, extract frames as JPEGs, and print frame paths + a timestamped transcript. You then **Read each frame path** to see the images and combine them with the transcript to answer the user.
 
@@ -124,7 +124,7 @@ The report prints a working directory. If the user won't ask follow-ups, delete 
 
 - Runs `yt-dlp` / `ffmpeg` / `ffprobe` locally. yt-dlp only requests public data (no login, no cookies).
 - **Transcription is local by default** — the audio never leaves the machine unless the user passes `--transcribe cloud`. Only the extracted audio (never the video) is sent, and only to the provider whose key is set (`api.groq.com` or `api.openai.com`).
-- Reads keys from the environment or `~/.config/watch-with-claude/.env` (mode 0600) and never logs them.
+- Reads keys from the environment or `~/.config/claude-cuts-video/.env` (mode 0600) and never logs them.
 - Never auto-installs packages or Whisper models — it reports what's missing and how to fix it.
 - Writes frames/audio/transcript to a working directory; clean it up when done.
 

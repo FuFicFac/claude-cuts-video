@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Watch, with Claude — entry point.
+"""Claude Cuts Video — entry point.
 
 Download/resolve a video, extract auto-scaled frames, get a transcript
 (captions → local Whisper → cloud, per policy), and print a Markdown report to

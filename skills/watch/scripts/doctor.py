@@ -68,7 +68,7 @@ def report() -> dict:
 def main() -> int:
     r = report()
     caps = r["capabilities"]
-    print("Watch, with Claude — capability check")
+    print("Claude Cuts Video — capability check")
     print(f"  ffmpeg: {r['ffmpeg']}   ffprobe: {r['ffprobe']}   yt-dlp: {r['yt_dlp']}")
     print(f"  local whisper: {r['local_whisper_engine'] or 'none'} "
           f"(cached models: {', '.join(r['cached_whisper_models']) or 'none'})")
