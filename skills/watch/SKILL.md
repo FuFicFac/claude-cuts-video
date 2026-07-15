@@ -75,14 +75,17 @@ Turn a watched video into timeline markers for an editor. Scene changes, dead-ai
 (from `--analyze`), and transcript segments become colored, timecoded markers.
 
 ```bash
-python3 "$SKILL_DIR/scripts/watch.py" "my-cut.mov" --analyze --export resolve-edl
+python3 "$SKILL_DIR/scripts/watch.py" "my-cut.mov" --analyze --export fcp7-xml
 ```
 
-The `.edl` is written next to your video with the same name (`my-cut.mov` →
-`my-cut.edl`). Import it in Resolve via **File ▸ Import ▸ Timeline Markers from
-EDL**. Premiere (`premiere-csv`) and Final Cut (`fcpxml`) are also
-supported — full per-editor import steps are in `docs/EDITOR-INTEGRATION.md`. For
-render-QA on talking-head / screen recordings, add `--export-types
+**For DaVinci Resolve, use `--export fcp7-xml`** (verified): it writes an FCP7
+xmeml timeline next to your video (`my-cut.mov` → `my-cut.xml`) that references
+the clip and carries the markers. Import via **File ▸ Import ▸ Timeline…** →
+Resolve builds a timeline with your clip + markers, no offline clips. (FCP7
+markers are one color; for color-coded markers use `resolve_markers.py`, the
+scripting-API path.) Premiere (`premiere-csv`) and the legacy `resolve-edl` /
+`fcpxml` are also available — full per-editor steps in
+`docs/EDITOR-INTEGRATION.md`. For render-QA add `--export-types
 scene,silence,speech,black,frozen` to also mark dropped/frozen frames.
 
 ## Read the frames, then answer

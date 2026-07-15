@@ -28,24 +28,40 @@ timeline's frame rate (the one-shot form uses the source video's fps automatical
 
 ---
 
-## DaVinci Resolve  (primary — `resolve-edl`)
+## DaVinci Resolve  (recommended — `fcp7-xml`) ✅ verified
 
-The EDL uses Resolve's marker comment convention (`|C:` color, `|M:` name,
-`|D:` duration-in-frames), colored by type: scene = blue, dead air = red,
-speech = green, black = yellow, frozen = cyan.
+Use **`--format fcp7-xml`**. It writes an FCP7 xmeml (v5) file — a real timeline
+that **references your video** and carries the markers on it. This is the format
+ButterCut uses for Resolve, and it's the one we verified imports cleanly.
 
 **Import:**
-1. Open your timeline in the **Edit** page.
-2. Make sure the timeline start timecode matches the EDL's (`01:00:00:00` by
-   default — Resolve's standard). If your timeline starts at `00:00:00:00`,
-   regenerate with `--start-tc 00:00:00:00` (via `export.py`) or set the timeline
-   start to `01:00:00:00`.
-3. **File ▸ Import ▸ Timeline Markers from EDL…** (or right-click the timeline in
-   the Media Pool ▸ *Import ▸ Timeline Markers from EDL*), pick `markers.edl`.
-4. Markers land at their record timecodes, colored and named.
+1. **File ▸ Import ▸ Timeline…** and pick the `.xml` (it sits next to your video,
+   same name — `clip.mp4` → `clip.xml`).
+2. Resolve builds a **new timeline with your clip on it and the markers already
+   placed** — no offline clips. If it asks to relink, point it at the `.mp4` in
+   the same folder.
 
-Resolve also imports **FCPXML** (`--format fcpxml`) as a full timeline with
-markers if you prefer that route.
+Markers import named and positioned (e.g. "Dead air", "Scene", the speech text)
+with correct durations. **Tradeoff: FCP7 xmeml markers do not carry color** — they
+all import one color. For **color-coded** markers (red dead-air, green speech,
+blue scene) use the scripting-API path below.
+
+### Colored markers via the scripting API (`resolve_markers.py`)
+
+Adds markers straight to your **current** timeline with full color — no import
+dialog at all. One-time setup: **Preferences ▸ System ▸ General ▸ "External
+scripting using" = Local**. Then open your timeline and run:
+
+```bash
+python3 skills/watch/scripts/resolve_markers.py <report.json> --types scene,silence,speech
+```
+
+### EDL (`resolve-edl`) — legacy, not recommended
+
+Resolve's *Import Timeline Markers from EDL* is version-sensitive and easy to
+misfire (importing an EDL as a *timeline* instead builds offline clips). Prefer
+`fcp7-xml`. If you must: right-click the timeline in the Media Pool ▸ *Timelines
+▸ Import ▸ Timeline Markers from EDL* — NOT File ▸ Import ▸ Timeline.
 
 ---
 

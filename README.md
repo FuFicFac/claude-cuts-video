@@ -59,10 +59,10 @@ Turn any watched video into timeline markers — scene cuts, dead-air, and trans
 points — for your editor:
 
 ```bash
-/watch my-cut.mov --analyze --export resolve-edl
+/watch my-cut.mov --analyze --export fcp7-xml
 ```
 
-The marker file is written **next to your video with the same name** (`my-cut.mov` → `my-cut.edl`), so it's right there when you open the folder. Import it in Resolve (**File ▸ Import ▸ Timeline Markers from EDL**).
+The marker file is written **next to your video with the same name** (`my-cut.mov` → `my-cut.xml`). For **DaVinci Resolve**, `fcp7-xml` imports as a real timeline with your clip + markers via **File ▸ Import ▸ Timeline…** (verified). Premiere (`premiere-csv`) and Final Cut are supported too — see [`docs/EDITOR-INTEGRATION.md`](docs/EDITOR-INTEGRATION.md).
 **Premiere** (`premiere-csv`) and **Final Cut** (`fcpxml`) are supported too — see
 [`docs/EDITOR-INTEGRATION.md`](docs/EDITOR-INTEGRATION.md) for per-editor steps.
 
