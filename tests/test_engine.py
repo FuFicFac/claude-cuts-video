@@ -233,6 +233,21 @@ def test_export_fcpxml_parses():
     m.parseString(out)
 
 
+def test_export_fcp7_xml(fixture_video):
+    import xml.dom.minidom as m
+    rpt = {"source": fixture_video, "info": {"title": "fix"}, "duration": 12.0,
+           "frames": [{"timestamp": 0.0, "reason": "first-frame"},
+                      {"timestamp": 4.0, "reason": "scene-change"}],
+           "segments": [{"start": 1.0, "end": 3.0, "text": "hello"}],
+           "analysis": {"silence": [{"start": 5.0, "end": 6.0}], "black": [], "frozen": []}}
+    out = export_mod.export(rpt, fmt="fcp7-xml", types=["scene", "silence", "speech"])
+    doc = m.parseString(out)                       # well-formed xmeml
+    assert doc.getElementsByTagName("xmeml")
+    assert doc.getElementsByTagName("clipitem")    # references the media
+    assert doc.getElementsByTagName("marker")      # carries markers
+    assert "pathurl" in out
+
+
 def test_export_types_filter():
     edl = export_mod.export(_SAMPLE_REPORT, fmt="resolve-edl", types=["scene"], fps=30.0)
     assert edl.count("|C:") == 2

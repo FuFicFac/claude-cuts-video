@@ -46,8 +46,8 @@ def main() -> int:
     ap.add_argument("--no-dedup", action="store_true")
     ap.add_argument("--analyze", action="store_true")
     ap.add_argument("--json", action="store_true")
-    ap.add_argument("--export", choices=["xml", "resolve-edl", "premiere-csv", "fcpxml"],
-                    default=None, help="Also write an editor marker file (Resolve is the primary target).")
+    ap.add_argument("--export", choices=["xml", "resolve-edl", "premiere-csv", "fcpxml", "fcp7-xml"],
+                    default=None, help="Also write an editor marker file. fcp7-xml is the reliable Resolve/Premiere path (a real timeline with the video + markers).")
     ap.add_argument("--export-types", default=None,
                     help="Comma list of marker types to export (default: scene,silence,speech).")
     args = ap.parse_args()

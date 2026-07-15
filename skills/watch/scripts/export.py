@@ -19,10 +19,14 @@ import csv
 import io
 import json
 import re
+import shutil
+import subprocess
 import sys
 import xml.dom.minidom as minidom
 from pathlib import Path
+from urllib.request import pathname2url
 from xml.etree import ElementTree as ET
+from xml.sax.saxutils import escape as _xesc
 
 RESOLVE_COLORS = {
     "scene": "ResolveColorBlue",
@@ -224,11 +228,114 @@ def to_fcpxml(report: dict, markers: list[dict], fps: float) -> str:
 """
 
 
+def _probe_media(path: str) -> dict:
+    """Minimal ffprobe read for building an FCP7 timeline that references the media."""
+    info = {"width": 1920, "height": 1080, "fps": 0.0, "duration": 0.0,
+            "has_audio": False, "audio_rate": "48000"}
+    if shutil.which("ffprobe") is None:
+        return info
+    r = subprocess.run(["ffprobe", "-v", "quiet", "-print_format", "json",
+                        "-show_format", "-show_streams", str(Path(path).resolve())],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        return info
+    data = json.loads(r.stdout or "{}")
+    streams = data.get("streams", [])
+    v = next((s for s in streams if s.get("codec_type") == "video"), {})
+    a = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    fmt = data.get("format", {})
+    rate = v.get("avg_frame_rate") or "0/0"
+    try:
+        num, _, den = rate.partition("/")
+        fps = float(num) / float(den) if float(den) else 0.0
+    except (ValueError, ZeroDivisionError):
+        fps = 0.0
+    return {
+        "width": v.get("width") or 1920,
+        "height": v.get("height") or 1080,
+        "fps": fps,
+        "duration": float(fmt.get("duration") or 0.0),
+        "has_audio": a is not None,
+        "audio_rate": (a or {}).get("sample_rate") or "48000",
+    }
+
+
+def to_fcp7_xml(report: dict, markers: list[dict], fps: float) -> str:
+    """FCP7 xmeml (v5) timeline that references the source video and carries the
+    markers — the format ButterCut uses for Resolve, imported as a real timeline
+    (no offline clips). Needs a local source file to reference."""
+    src = report.get("source")
+    if not src or not Path(str(src)).exists():
+        raise SystemExit("fcp7-xml export needs a local source video file to reference")
+    m = _probe_media(str(src))
+    vfps = m["fps"] or fps or 24.0
+    timebase = int(round(vfps))
+    ntsc = "TRUE" if abs(vfps - round(vfps)) > 0.01 else "FALSE"
+    total = m["duration"] or float(report.get("duration") or 0.0)
+    dur_f = max(1, int(round(total * vfps)))
+    filename = Path(str(src)).name
+    title = (report.get("info") or {}).get("title") or filename
+    pathurl = "file://localhost" + pathname2url(str(Path(str(src)).resolve()))
+    has_audio = m["has_audio"]
+    positions = unique_frame_positions(markers, vfps)
+
+    def e(s):
+        return _xesc(str(s))
+
+    rate_xml = f"<rate><timebase>{timebase}</timebase><ntsc>{ntsc}</ntsc></rate>"
+    chars = (f"<samplecharacteristics>{rate_xml}<width>{m['width']}</width>"
+             f"<height>{m['height']}</height><anamorphic>FALSE</anamorphic>"
+             f"<pixelaspectratio>square</pixelaspectratio><fielddominance>none</fielddominance>"
+             f"</samplecharacteristics>")
+    L = ['<?xml version="1.0" encoding="UTF-8"?>', "<!DOCTYPE xmeml>", '<xmeml version="5">',
+         '  <sequence id="sequence-1">',
+         f"    <name>{e(title)} — watch markers</name>",
+         f"    <duration>{dur_f}</duration>", f"    {rate_xml}",
+         f"    <in>0</in><out>{dur_f}</out>",
+         f"    <timecode>{rate_xml}<frame>0</frame><displayformat>NDF</displayformat></timecode>",
+         "    <media>", "      <video>", f"        <format>{chars}</format>",
+         "        <track>", '          <clipitem id="clipitem-1">',
+         f"            <name>{e(filename)}</name><enabled>TRUE</enabled>",
+         f"            <duration>{dur_f}</duration><start>0</start><end>{dur_f}</end>"
+         f"<in>0</in><out>{dur_f}</out>",
+         '            <file id="file-1">',
+         f"              <name>{e(filename)}</name><pathurl>{e(pathurl)}</pathurl>",
+         f"              {rate_xml}<duration>{dur_f}</duration>",
+         f"              <timecode>{rate_xml}<frame>0</frame><displayformat>NDF</displayformat></timecode>",
+         f"              <media><video>{chars}</video>"
+         + (f"<audio><samplecharacteristics><samplerate>{m['audio_rate']}</samplerate>"
+            f"<sampledepth>16</sampledepth></samplecharacteristics></audio>" if has_audio else "")
+         + "</media>",
+         "            </file>",
+         "            <sourcetrack><mediatype>video</mediatype><trackindex>1</trackindex></sourcetrack>",
+         "          </clipitem>", "        </track>", "      </video>"]
+    if has_audio:
+        L += ["      <audio>", "        <track>", '          <clipitem id="clipitem-2">',
+              f"            <name>{e(filename)}</name><enabled>TRUE</enabled>",
+              f"            <duration>{dur_f}</duration><start>0</start><end>{dur_f}</end>"
+              f"<in>0</in><out>{dur_f}</out>",
+              '            <file id="file-1"/>',
+              "            <sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>",
+              "          </clipitem>", "        </track>", "      </audio>"]
+    L += ["    </media>"]
+    for mk, pos in zip(markers, positions):
+        if mk["end"] is not None:
+            out = pos + max(1, int(round((float(mk["end"]) - float(mk["start"])) * vfps)))
+        else:
+            out = -1
+        name = _label(mk["type"], mk["text"])
+        L.append(f"    <marker><name>{e(name)}</name><comment>{e(mk['type'])}</comment>"
+                 f"<in>{pos}</in><out>{out}</out></marker>")
+    L += ["  </sequence>", "</xmeml>", ""]
+    return "\n".join(L)
+
+
 FORMATS = {
     "xml": ("xml", to_xml),
     "resolve-edl": ("edl", to_resolve_edl),
     "premiere-csv": ("csv", to_premiere_csv),
     "fcpxml": ("fcpxml", to_fcpxml),
+    "fcp7-xml": ("xml", to_fcp7_xml),
 }
 
 
