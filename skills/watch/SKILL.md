@@ -1,0 +1,127 @@
+---
+name: watch
+description: Watch a video (local file or URL). Extracts frames + a transcript (local Whisper first, private by default) so the agent can answer questions about what's on screen and what's said. Includes production/QA modes for reviewing your own renders.
+argument-hint: "<video-url-or-path> [question]"
+allowed-tools: Bash, Read, AskUserQuestion
+license: MIT
+user-invocable: true
+---
+
+# /watch — Watch, with Claude
+
+You don't have a native video input; this skill gives you one. A set of Python scripts get captions or transcribe locally, extract frames as JPEGs, and print frame paths + a timestamped transcript. You then **Read each frame path** to see the images and combine them with the transcript to answer the user.
+
+Local-first and private: transcription runs on the user's machine by default. Nothing is uploaded unless the user explicitly opts into cloud transcription.
+
+## Resolve `SKILL_DIR` (do this before any command)
+
+Set `SKILL_DIR` to the **absolute path of the directory containing THIS SKILL.md** (your harness reported it when you Read this file). The scripts are always a sibling: `SKILL_DIR/scripts/watch.py`. Guard once:
+
+```bash
+SKILL_DIR="<absolute directory of this SKILL.md>"
+[ -f "$SKILL_DIR/scripts/watch.py" ] || { echo "scripts/watch.py not found under $SKILL_DIR" >&2; exit 1; }
+```
+
+This is host-agnostic (Claude Code, Codex, Cursor, Gemini CLI) — it does not rely on any harness-specific environment variable.
+
+## Step 0 — Preflight (no auto-install)
+
+```bash
+python3 "$SKILL_DIR/scripts/doctor.py"
+```
+
+Branch on the **capability** result, not a single ready/not-ready:
+
+- **Exit 2** (`can_watch_local` false → ffmpeg/ffprobe missing): show the printed install commands and stop. Nothing works without these.
+- **Exit 3** (degraded): still proceed. A **local file** does not need yt-dlp — proceed even if `can_watch_urls` is false. If transcription is unavailable, tell the user it'll be frames-only and how to enable it.
+- **Exit 0**: proceed.
+
+**Model-download consent:** if the user wants a transcript but no Whisper model is cached, doctor's gap will say so. **Do not download a model silently, and do not run the fetch command yourself** — tell the user the one-time command to cache a model (~40–150 MB) and let them run it, or proceed frames-only. This "no auto-install" rule applies to models too. **Never run an installer — package or model — for the user.**
+
+## When to use
+
+- User pastes a video URL (YouTube, Vimeo, X, TikTok, most yt-dlp sites) and asks about it.
+- User points at a local file (`.mp4`, `.mov`, `.mkv`, `.webm`, …).
+- User types `/watch <url-or-path> [question]`.
+
+## How to invoke
+
+Separate the source from any question, then:
+
+```bash
+python3 "$SKILL_DIR/scripts/watch.py" "<source>" [flags]
+```
+
+Flags:
+- `--detail transcript|efficient|balanced|thorough` — fidelity dial. transcript = no frames (skips video download when captions exist); efficient = fast keyframes (cap 50); balanced = scene-aware (cap 100, default); thorough = scene-aware, uncapped.
+- `--start T` / `--end T` — focus on a section (`SS`, `MM:SS`, `HH:MM:SS`). Denser sampling; transcript auto-filters.
+- `--timestamps T1,T2,…` — grab a frame at each absolute time (transcript-cue frames; see below).
+- `--max-frames N` — override the detail cap.
+- `--resolution W` — frame width px (default 512; bump to 1024 only to read on-screen text).
+- `--fps F` — override auto-fps (clamped to 2.0 unless `--allow-fast`).
+- `--allow-fast` — raise the fps ceiling to 8.0 for fast action.
+- `--transcribe auto|local|cloud|off` — default `auto` = captions → local Whisper → cloud (only if a key exists). **`local` = never touches the cloud even if a key is set (privacy).** `cloud` = force cloud. `off` = no transcript.
+- `--whisper-model NAME` — local model; defaults to the best already-cached model. Never triggers a download.
+- `--cloud groq|openai` — which cloud backend if cloud is used.
+- `--analyze` — run measured signal analysis (black/frozen/silence) and add a `## Signal analysis` section.
+- `--export resolve-edl|premiere-csv|fcpxml|xml` — also write an editor marker file (scene cuts, dead-air, transcript) into the work dir. **DaVinci Resolve (`resolve-edl`) is the primary target.**
+- `--export-types scene,silence,speech[,black,frozen]` — which marker types to export (default `scene,silence,speech`).
+- `--no-dedup` — keep near-duplicate frames.
+- `--out-dir DIR` / `--json` — working dir / write a `report.json` sidecar.
+
+## Editor markers (DaVinci Resolve first-class)
+
+Turn a watched video into timeline markers for an editor. Scene changes, dead-air
+(from `--analyze`), and transcript segments become colored, timecoded markers.
+
+```bash
+python3 "$SKILL_DIR/scripts/watch.py" "my-cut.mov" --analyze --export resolve-edl
+```
+
+Import the resulting `markers.edl` in Resolve via **File ▸ Import ▸ Timeline
+Markers from EDL**. Premiere (`premiere-csv`) and Final Cut (`fcpxml`) are also
+supported — full per-editor import steps are in `docs/EDITOR-INTEGRATION.md`. For
+render-QA on talking-head / screen recordings, add `--export-types
+scene,silence,speech,black,frozen` to also mark dropped/frozen frames.
+
+## Read the frames, then answer
+
+**Read every frame path the report lists, in ONE message (parallel Read calls)**, so you see them together. Frames are chronological with a `t=MM:SS` timestamp; align them to the transcript. Then answer the user's question directly, citing timestamps. If they asked nothing, summarize structure, key moments, visuals, and spoken content. Do not paste the raw transcript into chat unless asked.
+
+## Focusing on a section
+
+Use `--start/--end` for a named moment ("around 2:30", "the intro") or any video over ~10 minutes where the question is about one part — a focused pass beats a sparse full scan.
+
+## Transcript-cue frames
+
+Scene/keyframe selection can miss moments a presenter *flags* verbally ("look here", "notice this") because pointing at a slide is a low visual change. Read the transcript, pick those moments (your judgment, not a regex), then re-run with `--timestamps 4:32,7:10` pointed at the already-downloaded local file.
+
+## Production / QA modes (the differentiator)
+
+**Honesty rule:** only *assert* what the tool actually measures. Frames + transcript can't prove caption-sync, dropped frames, dead air, or flicker — the `--analyze` detectors can prove some of it. Each mode is labelled **[measured]** (ffmpeg detectors) or **[heuristic review]** (your judgment from frames/transcript). Never dress a heuristic up as a measurement.
+
+- **render-qa** — `--analyze` + `balanced`. **[measured]** black/dropped frames, frozen video, dead air. **[heuristic review]** text legibility, does it match the intended spec, on-screen color — call these eyeball checks; caption-sync would need OCR/alignment we don't do. Re-run focus-mode at `--resolution 1024` on suspect regions.
+- **hook-analysis** — **[heuristic review]** first 3–10s (`--start 0 --end 10 --allow-fast`): does it stop the scroll? First frame, motion, on-screen text, spoken hook.
+- **pacing-review** — scene-change density from the extraction timestamps **[measured-ish]** + **[heuristic]** flag long static stretches / rapid-cut fatigue.
+- **continuity-check** — **[heuristic review]** multi-shot / AI sequences: does the set/subject stay consistent shot-to-shot? Use `--timestamps` at each shot boundary. Agent judgment, not a metric.
+- **talking-head-cleanup** — **[measured]** dead-air via `--analyze` → cut candidates as `MM:SS–MM:SS`; **[heuristic]** filler / restarts from the transcript.
+- **screen-recording-diagnosis** — **[heuristic review]** `efficient` keyframes; identify each UI state / step. Good for tutorials and bug repros.
+- **ai-shot-eval** — **[heuristic review]** generated clips: flag likely artifacts, morphing hands, warping. Temporal flicker is NOT reliably provable from sampled frames — say so; `--analyze` freezedetect only catches fully-frozen shots.
+
+## Token efficiency
+
+Frames dominate cost: ~80 frames @512px ≈ 50–80k image tokens; transcript is cheap. Bumping `--resolution` to 1024 ~4× the per-frame cost — only when needed. If you already watched a video this session, **don't re-run** — answer from what's in context.
+
+## Clean up
+
+The report prints a working directory. If the user won't ask follow-ups, delete it: `rm -rf <dir>`.
+
+## Security & Permissions
+
+- Runs `yt-dlp` / `ffmpeg` / `ffprobe` locally. yt-dlp only requests public data (no login, no cookies).
+- **Transcription is local by default** — the audio never leaves the machine unless the user passes `--transcribe cloud`. Only the extracted audio (never the video) is sent, and only to the provider whose key is set (`api.groq.com` or `api.openai.com`).
+- Reads keys from the environment or `~/.config/watch-with-claude/.env` (mode 0600) and never logs them.
+- Never auto-installs packages or Whisper models — it reports what's missing and how to fix it.
+- Writes frames/audio/transcript to a working directory; clean it up when done.
+
+Review the scripts before first use to verify behavior.

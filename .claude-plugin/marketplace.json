@@ -1,0 +1,21 @@
+{
+  "name": "watch-with-claude",
+  "metadata": {
+    "description": "Give Claude eyes for video. /watch a local file or a URL — it extracts frames and a transcript (local-first, private) and hands it all to Claude."
+  },
+  "owner": {
+    "name": "Ekello Harrid"
+  },
+  "plugins": [
+    {
+      "name": "watch",
+      "description": "Watch a video (URL or local path). Extracts frames with ffmpeg and transcribes locally first (Whisper on your machine), cloud only if you opt in.",
+      "author": {
+        "name": "Ekello Harrid"
+      },
+      "source": "./",
+      "category": "productivity",
+      "homepage": "https://github.com/FuFicFac/watch-with-claude"
+    }
+  ]
+}
