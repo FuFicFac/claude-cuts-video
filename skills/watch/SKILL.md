@@ -64,7 +64,9 @@ Flags:
 - `--whisper-model NAME` — local model; defaults to the best already-cached model. Never triggers a download.
 - `--cloud groq|openai` — which cloud backend if cloud is used.
 - `--analyze` — run measured signal analysis (black/frozen/silence) and add a `## Signal analysis` section.
-- `--export resolve-edl|premiere-csv|fcpxml|xml` — also write an editor marker file (scene cuts, dead-air, transcript). For a **local video** it is written **next to the source file with the same basename** (`clip.mp4` → `clip.edl`), so it sits right beside the video in your editor's folder. (URL sources go to the work dir.) **DaVinci Resolve (`resolve-edl`) is the primary target.**
+- `--silence-db N` / `--min-silence SEC` — silence detector threshold and minimum duration (defaults: `-30`, `0.5`).
+- `--cut-pad SEC` / `--cut-min SEC` — preserve padding around speech and require a minimum removable span in `fcp7-cut` (defaults: `0.2`, `0.3`).
+- `--export fcp7-cut|fcp7-xml|resolve-edl|premiere-csv|fcpxml|xml` — write an editor file next to a local source. `fcp7-cut` is a tightened timeline with detected dead air removed and automatically enables analysis; `fcp7-xml` is the full clip with markers. Outputs are namespaced (`clip.cut.xml`, `clip.markers.xml`, `clip.markers.edl`, and so on), and existing files are never overwritten. URL exports go to the work dir.
 - `--export-types scene,silence,speech[,black,frozen]` — which marker types to export (default `scene,silence,speech`).
 - `--no-dedup` — keep near-duplicate frames.
 - `--out-dir DIR` / `--json` — working dir / write a `report.json` sidecar.
@@ -78,9 +80,10 @@ Turn a watched video into timeline markers for an editor. Scene changes, dead-ai
 python3 "$SKILL_DIR/scripts/watch.py" "my-cut.mov" --analyze --export fcp7-xml
 ```
 
-**For DaVinci Resolve, use `--export fcp7-xml`** (verified): it writes an FCP7
-xmeml timeline next to your video (`my-cut.mov` → `my-cut.xml`) that references
-the clip and carries the markers. Import via **File ▸ Import ▸ Timeline…** →
+**For DaVinci Resolve, use `--export fcp7-cut`** for a tightened edit or
+`--export fcp7-xml` for the full clip with markers (verified). They write FCP7
+xmeml timelines next to your video (`my-cut.cut.xml` / `my-cut.markers.xml`) that reference
+the clip and carry the markers. Import via **File ▸ Import ▸ Timeline…** →
 Resolve builds a timeline with your clip + markers, no offline clips. (FCP7
 markers are one color; for color-coded markers use `resolve_markers.py`, the
 scripting-API path.) Premiere (`premiere-csv`) and the legacy `resolve-edl` /

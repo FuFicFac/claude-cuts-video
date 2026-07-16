@@ -59,12 +59,15 @@ Turn any watched video into timeline markers — scene cuts, dead-air, and trans
 points — for your editor:
 
 ```bash
-/watch my-cut.mov --analyze --export fcp7-xml
+/watch my-cut.mov --export fcp7-cut
 ```
 
-The marker file is written **next to your video with the same name** (`my-cut.mov` → `my-cut.xml`). For **DaVinci Resolve**, `fcp7-xml` imports as a real timeline with your clip + markers via **File ▸ Import ▸ Timeline…** (verified). Premiere (`premiere-csv`) and Final Cut are supported too — see [`docs/EDITOR-INTEGRATION.md`](docs/EDITOR-INTEGRATION.md).
-**Premiere** (`premiere-csv`) and **Final Cut** (`fcpxml`) are supported too — see
-[`docs/EDITOR-INTEGRATION.md`](docs/EDITOR-INTEGRATION.md) for per-editor steps.
+`fcp7-cut` automatically runs signal analysis and writes a tightened timeline
+next to the video (`my-cut.mov` → `my-cut.cut.xml`). Use `fcp7-xml` for an uncut
+timeline with markers (`my-cut.markers.xml`). Existing exports are never
+overwritten; a numbered filename is used instead. Premiere (`premiere-csv`) and
+Final Cut (`fcpxml`) are supported too — see
+[`docs/EDITOR-INTEGRATION.md`](docs/EDITOR-INTEGRATION.md).
 
 ## Production / QA modes
 

@@ -312,8 +312,9 @@ def cloud_whisper(audio_path: str, backend: str, api_key: str) -> list[dict]:
         offset = i * step
         chunk = audio.parent / f"chunk_{i:03d}.mp3"
         subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-                        "-ss", f"{offset:.3f}", "-i", str(audio.resolve()),
-                        "-t", f"{step:.3f}", "-c", "copy", str(chunk)],
+                        "-i", str(audio.resolve()), "-ss", f"{offset:.3f}",
+                        "-t", f"{step:.3f}", "-acodec", "libmp3lame",
+                        "-ar", "16000", "-ac", "1", "-b:a", "64k", str(chunk)],
                        capture_output=True)
         if chunk.exists():
             try:

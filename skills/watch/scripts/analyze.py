@@ -71,11 +71,13 @@ def silences(video_path: str, *, noise_db: int = -30, min_dur: float = 0.5) -> l
         return []
 
 
-def analyze(video_path: str, *, want_black=True, want_freeze=True, want_silence=True) -> dict:
+def analyze(video_path: str, *, want_black=True, want_freeze=True, want_silence=True,
+            silence_db: int = -30, min_silence: float = 0.5) -> dict:
     return {
         "black": black_frames(video_path) if want_black else [],
         "frozen": frozen_frames(video_path) if want_freeze else [],
-        "silence": silences(video_path) if want_silence else [],
+        "silence": silences(
+            video_path, noise_db=silence_db, min_dur=min_silence) if want_silence else [],
     }
 
 

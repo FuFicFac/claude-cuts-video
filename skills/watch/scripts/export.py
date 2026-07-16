@@ -51,10 +51,11 @@ def xml_safe(text: str) -> str:
 
 # ---------------------------------------------------------------- timecode
 def tc_from_seconds(seconds: float, fps: float, base_frames: int = 0) -> str:
-    fps_i = int(round(fps)) or 30
-    frames = base_frames + int(round(max(0.0, float(seconds or 0)) * fps_i))
-    f = frames % fps_i
-    total_s = frames // fps_i
+    true_fps = fps or 30.0
+    timebase = int(round(true_fps))
+    frames = base_frames + int(round(max(0.0, float(seconds or 0)) * true_fps))
+    f = frames % timebase
+    total_s = frames // timebase
     s = total_s % 60
     m = (total_s // 60) % 60
     h = total_s // 3600
@@ -81,11 +82,11 @@ def unique_frame_positions(markers: list[dict], fps: float) -> list[int]:
     """Frame position for each marker, guaranteed strictly increasing so no two
     markers collide on the same frame (Resolve can't hold two markers per frame).
     Markers must already be sorted by start time."""
-    fps_i = int(round(fps)) or 30
     positions: list[int] = []
     last = -1
+    true_fps = fps or 30.0
     for m in markers:
-        pos = int(round(float(m["start"]) * fps_i))
+        pos = int(round(float(m["start"]) * true_fps))
         if pos <= last:
             pos = last + 1
         last = pos
@@ -154,7 +155,6 @@ def to_xml(report: dict, markers: list[dict], fps: float) -> str:
 def to_resolve_edl(report: dict, markers: list[dict], fps: float,
                    start_tc: str = "01:00:00:00", title: str = "watch markers") -> str:
     base = frames_from_tc(start_tc, fps)
-    fps_i = int(round(fps)) or 30
     # Assign each marker a unique frame so none collide on import (Resolve can't
     # place two markers on the same frame).
     positions = unique_frame_positions(markers, fps)
@@ -162,7 +162,7 @@ def to_resolve_edl(report: dict, markers: list[dict], fps: float,
     for i, (m, pos) in enumerate(zip(markers, positions), start=1):
         dur_frames = 1
         if m["end"] is not None:
-            dur_frames = max(1, int(round((float(m["end"]) - float(m["start"])) * fps_i)))
+            dur_frames = max(1, int(round((float(m["end"]) - float(m["start"])) * fps)))
         rec_in = tc_from_frames(base + pos, fps)
         rec_out = tc_from_frames(base + pos + dur_frames, fps)
         color = RESOLVE_COLORS.get(m["type"], "ResolveColorBlue")
@@ -330,28 +330,31 @@ def to_fcp7_xml(report: dict, markers: list[dict], fps: float) -> str:
     return "\n".join(L)
 
 
-def kept_segments(duration: float, silences: list[dict], *,
-                  pad: float = 0.2, min_removable: float = 0.3) -> list[tuple]:
-    """Return (start, end) spans of the video to KEEP after removing dead air.
-
-    Each silence is shrunk by `pad` seconds on each side (so we never clip the
-    edge of a word), and only removed if what remains is at least
-    `min_removable` seconds — short natural pauses are left in.
-    """
+def removed_segments(duration: float, silences: list[dict], *,
+                     pad: float = 0.2, min_removable: float = 0.3) -> list[tuple]:
+    """Return merged dead-air spans after applying padding and minimum length."""
     cuts = []
     for s in sorted(silences or [], key=lambda x: float(x.get("start", 0))):
-        a = float(s.get("start", 0)) + pad
-        b = float(s.get("end", 0)) - pad
+        a = max(0.0, float(s.get("start", 0)) + pad)
+        b = min(duration, float(s.get("end", 0)) - pad)
         if b - a >= min_removable:
-            cuts.append((max(0.0, a), min(duration, b)))
+            cuts.append((a, b))
     merged = []
     for a, b in sorted(cuts):
         if merged and a <= merged[-1][1]:
             merged[-1] = (merged[-1][0], max(merged[-1][1], b))
         else:
             merged.append((a, b))
+    return merged
+
+
+def kept_segments(duration: float, silences: list[dict], *,
+                  pad: float = 0.2, min_removable: float = 0.3) -> list[tuple]:
+    """Return (start, end) spans to keep after removing padded dead air."""
+    cuts = removed_segments(
+        duration, silences, pad=pad, min_removable=min_removable)
     kept, prev = [], 0.0
-    for a, b in merged:
+    for a, b in cuts:
         if a > prev:
             kept.append((prev, a))
         prev = max(prev, b)
@@ -360,10 +363,15 @@ def kept_segments(duration: float, silences: list[dict], *,
     return [(a, b) for a, b in kept if b - a > 0.05]
 
 
-def to_fcp7_cut(report: dict, markers: list[dict], fps: float) -> str:
+def to_fcp7_cut(report: dict, markers: list[dict], fps: float, *,
+                pad: float = 0.2, min_removable: float = 0.3) -> str:
     """FCP7 xmeml timeline with the dead air CUT OUT — the kept segments laid
     back-to-back into a tightened edit (same idea as ButterCut). Needs a local
     source file and `--analyze` silence data in the report."""
+    if "analysis" not in report:
+        raise SystemExit(
+            "fcp7-cut export requires signal analysis; run watch.py with --analyze "
+            "or include an analysis key in the report")
     src = report.get("source")
     if not src or not Path(str(src)).exists():
         raise SystemExit("fcp7-cut export needs a local source video file")
@@ -379,7 +387,7 @@ def to_fcp7_cut(report: dict, markers: list[dict], fps: float) -> str:
     has_audio = m["has_audio"]
 
     silences = (report.get("analysis") or {}).get("silence") or []
-    segs = kept_segments(total, silences)
+    segs = kept_segments(total, silences, pad=pad, min_removable=min_removable)
     if not segs:
         segs = [(0.0, total)]
 
@@ -409,10 +417,15 @@ def to_fcp7_cut(report: dict, markers: list[dict], fps: float) -> str:
     seq_dur = tl or src_dur_f
 
     def _links(p):
-        return (f'<link><linkclipref>clipitem-video-{p["n"]}</linkclipref><mediatype>video</mediatype>'
-                f'<trackindex>1</trackindex><clipindex>{p["n"]}</clipindex></link>'
-                f'<link><linkclipref>clipitem-audio-{p["n"]}</linkclipref><mediatype>audio</mediatype>'
-                f'<trackindex>1</trackindex><clipindex>{p["n"]}</clipindex><groupindex>1</groupindex></link>')
+        video = (f'<link><linkclipref>clipitem-video-{p["n"]}</linkclipref>'
+                 f'<mediatype>video</mediatype><trackindex>1</trackindex>'
+                 f'<clipindex>{p["n"]}</clipindex></link>')
+        if not has_audio:
+            return video
+        return (video
+                + f'<link><linkclipref>clipitem-audio-{p["n"]}</linkclipref>'
+                  f'<mediatype>audio</mediatype><trackindex>1</trackindex>'
+                  f'<clipindex>{p["n"]}</clipindex><groupindex>1</groupindex></link>')
 
     def _clipitem(kind, p):
         cid = f'clipitem-{kind}-{p["n"]}'
@@ -443,17 +456,18 @@ def to_fcp7_cut(report: dict, markers: list[dict], fps: float) -> str:
 
 
 FORMATS = {
-    "xml": ("xml", to_xml),
-    "resolve-edl": ("edl", to_resolve_edl),
-    "premiere-csv": ("csv", to_premiere_csv),
-    "fcpxml": ("fcpxml", to_fcpxml),
-    "fcp7-xml": ("xml", to_fcp7_xml),
-    "fcp7-cut": ("xml", to_fcp7_cut),
+    "xml": ("markers.xml", to_xml),
+    "resolve-edl": ("markers.edl", to_resolve_edl),
+    "premiere-csv": ("markers.csv", to_premiere_csv),
+    "fcpxml": ("markers.fcpxml", to_fcpxml),
+    "fcp7-xml": ("markers.xml", to_fcp7_xml),
+    "fcp7-cut": ("cut.xml", to_fcp7_cut),
 }
 
 
 def export(report: dict, *, fmt: str, types: list[str] | None = None,
-           fps: float | None = None) -> str:
+           fps: float | None = None, cut_pad: float = 0.2,
+           cut_min: float = 0.3) -> str:
     if fmt not in FORMATS:
         raise SystemExit(f"unknown format {fmt!r}; choose from {', '.join(FORMATS)}")
     if fps is None:
@@ -462,13 +476,39 @@ def export(report: dict, *, fmt: str, types: list[str] | None = None,
         types = ALL_TYPES if fmt == "xml" else EDITOR_DEFAULT_TYPES
     markers = collect_markers(report, types)
     _, fn = FORMATS[fmt]
+    if fmt == "fcp7-cut":
+        return fn(report, markers, fps, pad=cut_pad, min_removable=cut_min)
     return fn(report, markers, fps)
+
+
+def cut_preview(report: dict, *, pad: float = 0.2,
+                min_removable: float = 0.3) -> str:
+    """Human-readable summary of the spans removed by an fcp7-cut export."""
+    total = float(report.get("duration") or 0.0)
+    cuts = removed_segments(
+        total, (report.get("analysis") or {}).get("silence") or [],
+        pad=pad, min_removable=min_removable)
+    removed = sum(b - a for a, b in cuts)
+    tightened = max(0.0, total - removed)
+    percent = (removed / total * 100.0) if total else 0.0
+
+    def stamp(seconds: float) -> str:
+        minutes, sec = divmod(max(0.0, seconds), 60)
+        return f"{int(minutes)}:{sec:04.1f}"
+
+    lines = [f"{len(cuts)} cuts removed, {stamp(total)} → {stamp(tightened)} "
+             f"({percent:.1f}% removed)"]
+    lines += [f"cut {i}: {stamp(a)}–{stamp(b)} ({b - a:.1f}s)"
+              for i, (a, b) in enumerate(cuts, start=1)]
+    return "\n".join(lines)
 
 
 def main() -> int:
     if len(sys.argv) < 2:
-        print("usage: export.py <report.json> [--format xml|resolve-edl|premiere-csv|fcpxml] "
-              "[--types scene,silence,speech,black,frozen] [--fps N] [-o OUT]", file=sys.stderr)
+        print("usage: export.py <report.json> "
+              "[--format xml|resolve-edl|premiere-csv|fcpxml|fcp7-xml|fcp7-cut] "
+              "[--types scene,silence,speech,black,frozen] [--fps N] [-o OUT]",
+              file=sys.stderr)
         return 2
     report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     fmt = "xml"

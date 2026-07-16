@@ -11,32 +11,39 @@ Two ways:
 
 ```bash
 # one-shot, straight from a watch run:
-python3 watch.py "my-cut.mov" --analyze --export resolve-edl
-#   → writes markers.edl into the work dir
+python3 watch.py "my-cut.mov" --export fcp7-cut
+#   → writes my-cut.cut.xml next to the source
 
 # or from an existing report.json:
 python3 export.py report.json --format resolve-edl -o markers.edl
 ```
 
-`--format` (or `--export`): `resolve-edl` | `premiere-csv` | `fcpxml` | `xml`
+`--format` (or `--export`): `fcp7-cut` | `fcp7-xml` | `resolve-edl` |
+`premiere-csv` | `fcpxml` | `xml`
 `--types` (or `--export-types`): default `scene,silence,speech`. Add `black,frozen`
 for render-QA on talking-head / screen content (they're noisy on cinematic b-roll,
 where holding a shot is intentional).
 
 Every marker carries an `HH:MM:SS:FF` timecode. Pass `--fps` to match your
 timeline's frame rate (the one-shot form uses the source video's fps automatically).
+One-shot local exports use namespaced filenames: `clip.cut.xml`,
+`clip.markers.xml`, `clip.markers.edl`, `clip.markers.csv`, or
+`clip.markers.fcpxml`. Existing files are preserved and the new export receives
+an incrementing suffix such as `clip.markers-2.xml`.
 
 ---
 
-## DaVinci Resolve  (recommended — `fcp7-xml`) ✅ verified
+## DaVinci Resolve  (recommended — `fcp7-cut` / `fcp7-xml`) ✅ verified
 
-Use **`--format fcp7-xml`**. It writes an FCP7 xmeml (v5) file — a real timeline
-that **references your video** and carries the markers on it. This is the format
-ButterCut uses for Resolve, and it's the one we verified imports cleanly.
+Use **`--export fcp7-cut`** for a tightened timeline with detected dead air
+removed. Signal analysis is enabled automatically; tune it with `--silence-db`,
+`--min-silence`, `--cut-pad`, and `--cut-min`. Use **`--export fcp7-xml`** for
+the full uncut clip with markers. Both are FCP7 xmeml (v5) timelines that
+reference your video.
 
 **Import:**
 1. **File ▸ Import ▸ Timeline…** and pick the `.xml` (it sits next to your video,
-   same name — `clip.mp4` → `clip.xml`).
+   namespaced as `clip.cut.xml` or `clip.markers.xml`).
 2. Resolve builds a **new timeline with your clip on it and the markers already
    placed** — no offline clips. If it asks to relink, point it at the `.mp4` in
    the same folder.

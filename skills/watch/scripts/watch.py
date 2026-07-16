@@ -28,6 +28,17 @@ from transcribe import transcribe  # noqa: E402
 DETAIL_CAPS = {"transcript": None, "efficient": 50, "balanced": 100, "thorough": None}
 
 
+def available_export_path(target: Path) -> Path:
+    """Return target, or a numbered sibling when target already exists."""
+    if not target.exists():
+        return target
+    for n in range(2, 10000):
+        candidate = target.with_name(f"{target.stem}-{n}{target.suffix}")
+        if not candidate.exists():
+            return candidate
+    raise SystemExit(f"could not find a free export filename beside {target}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(prog="watch", description="Give Claude eyes for video.")
     ap.add_argument("source")
@@ -45,12 +56,24 @@ def main() -> int:
     ap.add_argument("--out-dir", default=None)
     ap.add_argument("--no-dedup", action="store_true")
     ap.add_argument("--analyze", action="store_true")
+    ap.add_argument("--silence-db", type=float, default=-30)
+    ap.add_argument("--min-silence", type=float, default=0.5)
+    ap.add_argument("--cut-pad", type=float, default=0.2)
+    ap.add_argument("--cut-min", type=float, default=0.3)
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--export", choices=["xml", "resolve-edl", "premiere-csv", "fcpxml", "fcp7-xml", "fcp7-cut"],
-                    default=None, help="Editor output. fcp7-cut = a tightened timeline with dead air removed (needs --analyze). fcp7-xml = full clip + markers. Both import into Resolve/Premiere.")
+                    default=None, help="Editor output. fcp7-cut = a tightened timeline "
+                    "with dead air removed (automatically enables analysis). "
+                    "fcp7-xml = full clip + markers.")
     ap.add_argument("--export-types", default=None,
                     help="Comma list of marker types to export (default: scene,silence,speech).")
     args = ap.parse_args()
+    if args.export == "fcp7-cut" and not args.analyze:
+        print("[watch] fcp7-cut requires signal analysis — enabling --analyze",
+              file=sys.stderr)
+        args.analyze = True
+    if args.min_silence < 0 or args.cut_pad < 0 or args.cut_min < 0:
+        raise SystemExit("--min-silence, --cut-pad, and --cut-min must be non-negative")
 
     detail = args.detail
     max_frames = args.max_frames if args.max_frames is not None else DETAIL_CAPS[detail]
@@ -124,7 +147,8 @@ def main() -> int:
     analysis = None
     if args.analyze and video_path:
         print("[watch] running signal analysis…", file=sys.stderr)
-        analysis = analyze_mod.analyze(video_path)
+        analysis = analyze_mod.analyze(
+            video_path, silence_db=args.silence_db, min_silence=args.min_silence)
 
     long_warning = None
     if duration > 600 and not focused and detail not in ("transcript", "thorough"):
@@ -146,21 +170,28 @@ def main() -> int:
         (work / "report.json").write_text(json.dumps(report_data, indent=2), encoding="utf-8")
 
     if args.export:
-        ext = export_mod.FORMATS[args.export][0]
         types = ([t.strip() for t in args.export_types.split(",") if t.strip()]
                  if args.export_types else None)
         fps_val = meta.get("fps") or 30.0
-        text = export_mod.export(report_data, fmt=args.export, types=types, fps=fps_val)
-        # Marker file lives next to the source video with the SAME basename
-        # (e.g. clip.mp4 -> clip.edl), so it's right there when you open the
-        # folder in your editor. URL sources have no local original, so those
-        # fall back to the work dir.
+        text = export_mod.export(
+            report_data, fmt=args.export, types=types, fps=fps_val,
+            cut_pad=args.cut_pad, cut_min=args.cut_min)
+        suffix = export_mod.FORMATS[args.export][0]
         if not url:
-            out_path = Path(args.source).expanduser().resolve().with_suffix(f".{ext}")
+            source = Path(args.source).expanduser().resolve()
+            target = source.with_name(f"{source.stem}.{suffix}")
         else:
-            out_path = work / f"markers.{ext}"
+            target = work / suffix
+        out_path = available_export_path(target)
+        if out_path != target:
+            print(f"[watch] {target} already exists; writing {out_path.name} instead",
+                  file=sys.stderr)
         out_path.write_text(text, encoding="utf-8")
         print(f"[watch] wrote {args.export} markers → {out_path}", file=sys.stderr)
+        if args.export == "fcp7-cut":
+            preview = export_mod.cut_preview(
+                report_data, pad=args.cut_pad, min_removable=args.cut_min)
+            print(f"[watch] cut preview: {preview}", file=sys.stderr)
     return 0
 
 

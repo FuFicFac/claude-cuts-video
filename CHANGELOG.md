@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0
+
+- Added `fcp7-cut` tightened timelines with automatic, tunable silence analysis
+  and a stderr cut preview.
+- Fixed silent-video audio links, fractional-frame-rate marker drift, and
+  inaccurate cloud transcription chunk seeks.
+- Namespaced editor exports and preserved existing files with incremented
+  filenames.
+- Documented all editor formats, expanded regression coverage, and added
+  Python 3.10–3.12 CI plus Ruff linting.
+
 ## 0.1.0 — initial release
 
 - **Local-first transcription.** Native captions → local Whisper (whisper.cpp or openai-whisper) → cloud, in that order. Cloud is opt-in and only used when a key is present. `--transcribe local` never touches the network.

@@ -17,6 +17,7 @@ import export as export_mod  # noqa: E402
 import frames  # noqa: E402
 import probe as probe_mod  # noqa: E402
 import transcribe  # noqa: E402
+import watch as watch_mod  # noqa: E402
 
 
 # --------------------------------------------------------------- probe / frames
@@ -244,6 +245,40 @@ def test_kept_segments_removes_dead_air():
     assert len(segs2) == 1  # nothing removed
 
 
+def test_kept_segments_merges_overlaps_and_honors_tuning():
+    silences = [{"start": 2.0, "end": 5.0}, {"start": 4.0, "end": 7.0},
+                {"start": 8.0, "end": 8.5}]
+    assert export_mod.removed_segments(
+        10.0, silences, pad=0.25, min_removable=0.5) == [(2.25, 6.75)]
+    assert export_mod.kept_segments(
+        10.0, silences, pad=0.25, min_removable=0.5) == [
+            (0.0, 2.25), (6.75, 10.0)]
+
+
+def test_export_fcp7_cut_requires_analysis(tmp_path):
+    source = tmp_path / "silent.mp4"
+    source.write_bytes(b"not probed")
+    with pytest.raises(SystemExit, match="requires signal analysis"):
+        export_mod.export({"source": str(source), "duration": 10.0}, fmt="fcp7-cut")
+
+
+def test_export_fcp7_cut_silent_video_has_no_audio_links(tmp_path, monkeypatch):
+    import xml.dom.minidom as m
+    source = tmp_path / "silent.mp4"
+    source.write_bytes(b"not probed")
+    monkeypatch.setattr(export_mod, "_probe_media", lambda path: {
+        "width": 1280, "height": 720, "fps": 29.97, "duration": 10.0,
+        "has_audio": False, "audio_rate": "48000",
+    })
+    report = {"source": str(source), "duration": 10.0,
+              "analysis": {"silence": [{"start": 3.0, "end": 5.0}]}}
+    doc = m.parseString(export_mod.export(report, fmt="fcp7-cut"))
+    for link in doc.getElementsByTagName("link"):
+        media = link.getElementsByTagName("mediatype")
+        assert not media or media[0].firstChild.data != "audio"
+    assert not doc.getElementsByTagName("audio")
+
+
 def test_export_fcp7_cut(fixture_video):
     import xml.dom.minidom as m
     rpt = {"source": fixture_video, "info": {"title": "cut"}, "duration": 12.0,
@@ -282,6 +317,12 @@ def test_tc_roundtrip():
     assert tc == "00:01:05:15"
 
 
+def test_non_integer_fps_uses_true_frame_position():
+    tc = export_mod.tc_from_seconds(3600.0, 29.97)
+    assert abs(export_mod.frames_from_tc(tc, 29.97) - 107892) <= 1
+    assert export_mod.unique_frame_positions([{"start": 3600.0}], 29.97) == [107892]
+
+
 def test_edl_no_frame_collisions():
     # two markers on the SAME start frame must be nudged apart in the EDL
     rpt = {"frames": [{"timestamp": 0.0, "reason": "first-frame"}],
@@ -299,6 +340,14 @@ def test_unique_frame_positions_strictly_increasing():
     assert pos == sorted(pos) and len(pos) == len(set(pos))
 
 
+def test_available_export_path_increments_without_overwrite(tmp_path):
+    target = tmp_path / "clip.markers.xml"
+    target.write_text("original", encoding="utf-8")
+    (tmp_path / "clip.markers-2.xml").write_text("second", encoding="utf-8")
+    assert watch_mod.available_export_path(target) == tmp_path / "clip.markers-3.xml"
+    assert target.read_text(encoding="utf-8") == "original"
+
+
 # --------------------------------------------------------------- e2e
 def test_watch_e2e(fixture_video, tmp_path):
     out = subprocess.run(
@@ -313,3 +362,14 @@ def test_watch_e2e(fixture_video, tmp_path):
         if line.startswith("- `/") and ".jpg`" in line:
             path = line.split("`")[1]
             assert os.path.exists(path), f"missing frame {path}"
+
+
+def test_watch_fcp7_cut_auto_enables_analysis(fixture_video, tmp_path):
+    out = subprocess.run(
+        [sys.executable, str(SCRIPTS / "watch.py"), fixture_video,
+         "--detail", "transcript", "--transcribe", "off",
+         "--out-dir", str(tmp_path / "w"), "--export", "fcp7-cut"],
+        capture_output=True, text=True)
+    assert out.returncode == 0
+    assert "fcp7-cut requires signal analysis" in out.stderr
+    assert Path(fixture_video).with_name("fixture.cut.xml").exists()
