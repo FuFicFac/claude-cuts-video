@@ -108,6 +108,11 @@ def format_transcript(segments) -> str:
 
 # ------------------------------------------------------------------ audio
 def _extract_audio(video_path: str, out_path: Path, *, wav: bool) -> Path:
+    # Reuse a prior extraction in the same (source-keyed) work dir instead of
+    # re-decoding — cheap insurance that makes a resumed run start faster.
+    if out_path.exists() and out_path.stat().st_size > 0:
+        print(f"[watch] reusing extracted audio {out_path.name}", file=sys.stderr)
+        return out_path
     if shutil.which("ffmpeg") is None:
         # transcribe() must never hard-exit; treat as "no transcript" instead.
         raise NoTranscript("ffmpeg not available for audio extraction")
@@ -173,18 +178,7 @@ def local_whisper(audio_path: str, model: str | None = None) -> list[dict]:
     raise NoTranscript("no local whisper engine found (install whisper.cpp or openai-whisper)")
 
 
-def _run_whisper_cpp(cli: str, ggml: str, audio_path: str) -> list[dict]:
-    work = Path(audio_path).parent
-    wav = _extract_audio(audio_path, work / "whisper_in.wav", wav=True) \
-        if not audio_path.endswith(".wav") else Path(audio_path)
-    stem = str(work / "whisper_out")
-    print(f"[watch] local transcription via whisper.cpp ({Path(ggml).name})…", file=sys.stderr)
-    r = subprocess.run([cli, "-m", str(Path(ggml).resolve()), "-f", str(Path(wav).resolve()),
-                        "-oj", "-of", stem], capture_output=True, text=True)
-    out_json = Path(stem + ".json")
-    if r.returncode != 0 or not out_json.exists():
-        raise NoTranscript(f"whisper.cpp failed: {r.stderr.strip()[:300]}")
-    data = json.loads(out_json.read_text(encoding="utf-8"))
+def _segments_from_cpp(data: dict) -> list[dict]:
     segs = []
     for t in data.get("transcription", []):
         off = t.get("offsets", {})
@@ -193,6 +187,44 @@ def _run_whisper_cpp(cli: str, ggml: str, audio_path: str) -> list[dict]:
             segs.append({"start": round(off.get("from", 0) / 1000.0, 2),
                          "end": round(off.get("to", 0) / 1000.0, 2), "text": text})
     return segs
+
+
+def _load_completed_cpp_json(out_json: Path) -> list[dict] | None:
+    """Return segments from a previously-completed whisper.cpp run, or None.
+
+    whisper.cpp writes this file only after it finishes, so its presence with a
+    non-empty transcription means the (40-minute) GPU job already succeeded —
+    even if the watch.py wrapper died before printing. Resume from it.
+    """
+    if not out_json.exists():
+        return None
+    try:
+        data = json.loads(out_json.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return None  # partial/corrupt — fall through and re-run
+    if not data.get("transcription"):
+        return None
+    return _segments_from_cpp(data)
+
+
+def _run_whisper_cpp(cli: str, ggml: str, audio_path: str) -> list[dict]:
+    work = Path(audio_path).parent
+    stem = str(work / "whisper_out")
+    out_json = Path(stem + ".json")
+    cached = _load_completed_cpp_json(out_json)
+    if cached is not None:
+        print(f"[watch] reusing completed whisper output {out_json.name} "
+              "(skipping transcription)", file=sys.stderr)
+        return cached
+    wav = _extract_audio(audio_path, work / "whisper_in.wav", wav=True) \
+        if not audio_path.endswith(".wav") else Path(audio_path)
+    print(f"[watch] local transcription via whisper.cpp ({Path(ggml).name})…", file=sys.stderr)
+    r = subprocess.run([cli, "-m", str(Path(ggml).resolve()), "-f", str(Path(wav).resolve()),
+                        "-oj", "-of", stem], capture_output=True, text=True)
+    if r.returncode != 0 or not out_json.exists():
+        raise NoTranscript(f"whisper.cpp failed: {r.stderr.strip()[:300]}")
+    data = json.loads(out_json.read_text(encoding="utf-8"))
+    return _segments_from_cpp(data)
 
 
 def _run_openai_whisper(model: str, audio_path: str) -> list[dict]:

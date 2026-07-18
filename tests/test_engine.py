@@ -145,6 +145,73 @@ def test_policy_local_never_calls_cloud(tmp_path, monkeypatch):
     assert label == "none"
 
 
+# --------------------------------------------------------------- resume / checkpoint
+def test_whisper_cpp_resumes_from_completed_json(tmp_path, monkeypatch):
+    # A completed whisper_out.json in the work dir must be reused, NOT re-run.
+    audio = tmp_path / "audio.mp3"
+    audio.write_bytes(b"\x00")
+    (tmp_path / "whisper_out.json").write_text(
+        json.dumps({"transcription": [
+            {"offsets": {"from": 0, "to": 1500}, "text": "hello world"}]}),
+        encoding="utf-8")
+
+    def boom(*a, **k):
+        raise AssertionError("whisper.cpp must not run when a completed json exists")
+
+    monkeypatch.setattr(transcribe.subprocess, "run", boom)
+    segs = transcribe._run_whisper_cpp("/usr/bin/whisper-cli",
+                                       "/models/ggml-base.bin", str(audio))
+    assert segs == [{"start": 0.0, "end": 1.5, "text": "hello world"}]
+
+
+def test_whisper_cpp_ignores_empty_or_corrupt_json(tmp_path):
+    # An empty transcription (or corrupt file) is not a valid checkpoint.
+    assert transcribe._load_completed_cpp_json(tmp_path / "missing.json") is None
+    empty = tmp_path / "empty.json"
+    empty.write_text(json.dumps({"transcription": []}), encoding="utf-8")
+    assert transcribe._load_completed_cpp_json(empty) is None
+    corrupt = tmp_path / "corrupt.json"
+    corrupt.write_text("{not json", encoding="utf-8")
+    assert transcribe._load_completed_cpp_json(corrupt) is None
+
+
+def test_extract_audio_reuses_existing(tmp_path, monkeypatch):
+    existing = tmp_path / "audio.mp3"
+    existing.write_bytes(b"\x00\x01")
+
+    def boom(*a, **k):
+        raise AssertionError("ffmpeg must not run when audio already exists")
+
+    monkeypatch.setattr(transcribe.subprocess, "run", boom)
+    assert transcribe._extract_audio("v.mp4", existing, wav=False) == existing
+
+
+def test_stable_workdir_is_deterministic_per_source(tmp_path):
+    v1 = tmp_path / "a.mp4"
+    v1.write_bytes(b"abc")
+    d1 = watch_mod.stable_workdir(str(v1), False)
+    assert d1 == watch_mod.stable_workdir(str(v1), False)  # same source → same dir
+    v2 = tmp_path / "b.mp4"
+    v2.write_bytes(b"abcd")
+    assert watch_mod.stable_workdir(str(v2), False) != d1   # different source → different dir
+    # URL sources are keyed by the string
+    assert (watch_mod.stable_workdir("https://x/v", True)
+            == watch_mod.stable_workdir("https://x/v", True))
+
+
+def test_watch_writes_recoverable_report_sidecar(fixture_video, tmp_path):
+    w = tmp_path / "w"
+    out = subprocess.run(
+        [sys.executable, str(SCRIPTS / "watch.py"), fixture_video,
+         "--detail", "balanced", "--transcribe", "off", "--out-dir", str(w)],
+        capture_output=True, text=True)
+    assert out.returncode == 0
+    # report is on disk even if stdout were lost
+    assert (w / "report.md").exists()
+    assert (w / "report.json").exists()
+    assert (w / "report.md").read_text(encoding="utf-8").startswith("# watch:")
+
+
 # --------------------------------------------------------------- acquire audio-only
 def test_acquire_audio_only(tmp_path, monkeypatch):
     out = tmp_path / "dl"

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.1
+
+- **Crash-safe, resumable transcription.** The work dir is now stable per source
+  (derived from file identity) instead of a random tmp dir, so re-running the
+  same command on the same video reuses the prior run's work dir. A completed
+  `whisper_out.json` (and the extracted `audio.mp3`) are reused on rerun, so a
+  long local GPU transcription is never repeated because the wrapper process
+  died before printing. `report.md` and `report.json` are now always written to
+  the work dir *before* stdout, leaving a recoverable report on disk. Added
+  `--out PATH` for a crash-safe copy of the report outside the work dir.
+
 ## 0.2.0
 
 - Added `fcp7-cut` tightened timelines with automatic, tunable silence analysis

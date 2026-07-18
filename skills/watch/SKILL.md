@@ -69,7 +69,19 @@ Flags:
 - `--export fcp7-cut|fcp7-xml|resolve-edl|premiere-csv|fcpxml|xml` — write an editor file next to a local source. `fcp7-cut` is a tightened timeline with detected dead air removed and automatically enables analysis; `fcp7-xml` is the full clip with markers. Outputs are namespaced (`clip.cut.xml`, `clip.markers.xml`, `clip.markers.edl`, and so on), and existing files are never overwritten. URL exports go to the work dir.
 - `--export-types scene,silence,speech[,black,frozen]` — which marker types to export (default `scene,silence,speech`).
 - `--no-dedup` — keep near-duplicate frames.
-- `--out-dir DIR` / `--json` — working dir / write a `report.json` sidecar.
+- `--out-dir DIR` — override the working dir. By default the work dir is **stable per source** (derived from the file identity), so a rerun on the same video lands in the same dir.
+- `--out PATH` — also write the Markdown report to `PATH` (a crash-safe copy outside the work dir).
+- `--json` — retained for back-compat; the `report.json` sidecar is now always written.
+
+## Crash-safe & resumable
+
+Transcribing a long video is a slow local GPU job. The engine is built so an interrupted run never has to repeat it:
+
+- **Stable work dir.** With no `--out-dir`, the work dir name is derived from the source file's identity (path + size + mtime), so the *same command* re-run on the *same video* reuses the prior run's work dir. (Reported on stderr as "reusing prior run's work dir".)
+- **Checkpoint/resume.** whisper.cpp writes `whisper_out.json` only after it finishes. On a rerun, if a completed `whisper_out.json` (and the extracted `audio.mp3`) already exist in the work dir, they are reused and transcription is skipped entirely — a 40-minute job is never repeated because a wrapper died.
+- **Report always persisted.** `report.md` and `report.json` are written into the work dir **before** the report is printed to stdout, so a wrapper/harness that dies right after transcription still leaves a recoverable report on disk (not just an orphaned `whisper_out.json`).
+
+**To recover an interrupted run, just run the exact same command again.** It will reuse the finished transcription and complete in seconds, leaving `report.md` in the work dir. If whisper finished but you only have `whisper_out.json`, rerunning the same command reassembles the report from it.
 
 ## Editor markers (DaVinci Resolve first-class)
 

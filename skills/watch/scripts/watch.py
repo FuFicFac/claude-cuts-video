@@ -8,9 +8,11 @@ stdout. The agent then Reads each frame path to see the video.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -26,6 +28,47 @@ from report import build_json, build_markdown  # noqa: E402
 from transcribe import transcribe  # noqa: E402
 
 DETAIL_CAPS = {"transcript": None, "efficient": 50, "balanced": 100, "thorough": None}
+
+
+def _source_fingerprint(source: str, url: bool) -> str:
+    """A stable identity for the source, so reruns land in the same work dir.
+
+    Local files are keyed by resolved path + size + mtime (a re-encode or a
+    different file gets a fresh dir); URLs are keyed by the source string.
+    """
+    if url:
+        return f"url:{source}"
+    try:
+        p = Path(source).expanduser().resolve()
+        st = p.stat()
+        return f"file:{p}:{st.st_size}:{int(st.st_mtime)}"
+    except OSError:
+        return f"path:{source}"
+
+
+def stable_workdir(source: str, url: bool) -> Path:
+    """Deterministic work dir for a source.
+
+    Keyed on source identity only (NOT on --detail/--start/--end): the extracted
+    audio and whisper transcript cover the whole file regardless of the frame
+    detail or focus range, so a rerun — even a focused one — can reuse a prior
+    run's completed transcription instead of repeating a long GPU job.
+    """
+    h = hashlib.sha1(_source_fingerprint(source, url).encode()).hexdigest()[:12]
+    return Path(tempfile.gettempdir()) / f"watch-{h}"
+
+
+def write_manifest(work: Path, source: str, url: bool) -> None:
+    """Record what a work dir belongs to, for discoverability after a crash."""
+    manifest = {
+        "source": source,
+        "fingerprint": _source_fingerprint(source, url),
+        "updated": time.strftime("%Y-%m-%dT%H:%M:%S"),
+    }
+    try:
+        (work / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    except OSError:
+        pass
 
 
 def available_export_path(target: Path) -> Path:
@@ -54,6 +97,8 @@ def main() -> int:
     ap.add_argument("--whisper-model", default=None)
     ap.add_argument("--cloud", choices=["groq", "openai"], default=None)
     ap.add_argument("--out-dir", default=None)
+    ap.add_argument("--out", default=None,
+                    help="Also write the Markdown report to this path (crash-safe copy).")
     ap.add_argument("--no-dedup", action="store_true")
     ap.add_argument("--analyze", action="store_true")
     ap.add_argument("--silence-db", type=float, default=-30)
@@ -82,12 +127,15 @@ def main() -> int:
     fps_ceiling = FAST_FPS_CEILING if args.allow_fast else DEFAULT_FPS_CEILING
     cues = parse_timestamps(args.timestamps)
 
-    work = Path(args.out_dir).expanduser().resolve() if args.out_dir \
-        else Path(tempfile.mkdtemp(prefix="watch-"))
-    work.mkdir(parents=True, exist_ok=True)
-    print(f"[watch] working dir: {work}", file=sys.stderr)
-
     url = is_url(args.source)
+
+    work = Path(args.out_dir).expanduser().resolve() if args.out_dir \
+        else stable_workdir(args.source, url)
+    reused = work.is_dir() and any(work.iterdir())
+    work.mkdir(parents=True, exist_ok=True)
+    write_manifest(work, args.source, url)
+    note = " (reusing prior run's work dir)" if reused else ""
+    print(f"[watch] working dir: {work}{note}", file=sys.stderr)
     need_frames = detail != "transcript" or bool(cues)
 
     dl = {"video_path": None, "audio_path": None, "subtitle_path": None,
@@ -164,10 +212,20 @@ def main() -> int:
         "long_warning": long_warning, "work_dir": str(work),
     }
 
-    print(build_markdown(ctx))
+    md = build_markdown(ctx)
     report_data = build_json(ctx)
-    if args.json:
-        (work / "report.json").write_text(json.dumps(report_data, indent=2), encoding="utf-8")
+    # Persist to the work dir BEFORE printing to stdout, so a wrapper that dies
+    # after transcription completes still leaves a recoverable report on disk
+    # rather than only an orphaned whisper_out.json. (args.json is retained for
+    # back-compat; the JSON sidecar is now always written.)
+    (work / "report.md").write_text(md, encoding="utf-8")
+    (work / "report.json").write_text(json.dumps(report_data, indent=2), encoding="utf-8")
+    if args.out:
+        out_report = Path(args.out).expanduser()
+        out_report.parent.mkdir(parents=True, exist_ok=True)
+        out_report.write_text(md, encoding="utf-8")
+        print(f"[watch] wrote report → {out_report}", file=sys.stderr)
+    print(md)
 
     if args.export:
         types = ([t.strip() for t in args.export_types.split(",") if t.strip()]
