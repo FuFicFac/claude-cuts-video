@@ -92,6 +92,10 @@ Transcribing a long video is a slow local GPU job. The engine is built so an int
 
 **To recover an interrupted run, just run the exact same command again.** It will reuse the finished transcription and complete in seconds, leaving `report.md` in the work dir. If whisper finished but you only have `whisper_out.json`, rerunning the same command reassembles the report from it.
 
+## Building an edit? Read the editorial doctrine first
+
+When the task is **assembling an edit** from the user's footage — a documentary, travel piece, recap, montage, or any multi-clip cut (not just watching/QA-ing one video) — read `references/editorial-doctrine.md` (sibling of this file: `SKILL_DIR/references/editorial-doctrine.md`) **before designing the cut**. It defines: lifted narration (the user's own in-field voice over B-roll — hunt for it first), sibling audio files as timeline media with real handles, the documentary grammar catalog (J/L cuts, nat swells, cutaways, callbacks, readable-text breakouts) and its content-type scoping, the editable-delivery contract (original media + split audio tracks + individual alpha graphics — never a flattened premix), and the self-contained Resolve Package handoff format. The delivery contract is not optional: an edit delivered as a flat render or against re-encoded intermediates is an unfinished job.
+
 ## Editor markers (DaVinci Resolve first-class)
 
 Turn a watched video into timeline markers for an editor. Scene changes, dead-air
