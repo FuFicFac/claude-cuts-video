@@ -44,6 +44,15 @@ Branch on the **capability** result, not a single ready/not-ready:
 - User points at a local file (`.mp4`, `.mov`, `.mkv`, `.webm`, …).
 - User types `/watch <url-or-path> [question]`.
 
+## Public YouTube acquisition
+
+Use the normal yt-dlp path first. If a public YouTube request produces no
+usable media or metadata because of a reload/SABR/player-client failure,
+`acquire.py` automatically retries once with yt-dlp's public Android client and
+a conservative format. Do not add cookies, browser sessions, login data, or PO
+tokens for this fallback. If both attempts fail, report the yt-dlp error and
+stop instead of weakening the privacy boundary.
+
 ## How to invoke
 
 Separate the source from any question, then:
@@ -92,13 +101,37 @@ Turn a watched video into timeline markers for an editor. Scene changes, dead-ai
 python3 "$SKILL_DIR/scripts/watch.py" "my-cut.mov" --analyze --export fcp7-xml
 ```
 
-**For DaVinci Resolve, use `--export fcp7-cut`** for a tightened edit or
-`--export fcp7-xml` for the full clip with markers (verified). They write FCP7
-xmeml timelines next to your video (`my-cut.cut.xml` / `my-cut.markers.xml`) that reference
-the clip and carry the markers. Import via **File ▸ Import ▸ Timeline…** →
-Resolve builds a timeline with your clip + markers, no offline clips. (FCP7
-markers are one color; for color-coded markers use `resolve_markers.py`, the
-scripting-API path.) Premiere (`premiere-csv`) and the legacy `resolve-edl` /
+**For a single watched source**, use `--export fcp7-cut` for a tightened edit or
+`--export fcp7-xml` for the full clip with markers. They write FCP7 xmeml
+timelines next to the video (`my-cut.cut.xml` / `my-cut.markers.xml`). Treat XML
+parsing as structural validation only: do not promise “Resolve-ready” or “no
+offline clips” until the timeline has been imported and checked in the user's
+actual Resolve version.
+
+**For a combined multi-source timeline, especially one that reuses source
+files, do not rely on one-step FCP7 XML import.** Use
+`resolve_multisource_timeline.py`: give it a selects CSV, a flat media folder (or
+symlink bridge), and the target timeline name. The script preloads every unique
+source, appends every select individually so Resolve cannot collapse repeated
+uses, verifies edit/marker/link counts, and saves the project. Keep
+`clipitem/name` and `file/name` equal to the exact on-disk filename in any XML;
+put editorial labels in the CSV or markers, never in media identity fields.
+
+```bash
+python3 "$SKILL_DIR/scripts/resolve_multisource_timeline.py" selects.csv \
+  --media-root "/path/to/flat-media-or-symlink-folder" \
+  --timeline-name "Online Master" \
+  --expected-audio-count 57
+```
+
+The required live acceptance test is: expected unique sources in the Media
+Pool; expected video edits; expected audio edits when specified; every timeline
+item linked to a Media Pool item; expected marker count; a visible online frame;
+and a confirmed project save. If the live check was not performed, label the
+artifact **“structurally valid FCP7 XML; Resolve import unverified.”**
+
+FCP7 markers are one color; for color-coded markers on an existing timeline use
+`resolve_markers.py`. Premiere (`premiere-csv`) and the legacy `resolve-edl` /
 `fcpxml` are also available — full per-editor steps in
 `docs/EDITOR-INTEGRATION.md`. For render-QA add `--export-types
 scene,silence,speech,black,frozen` to also mark dropped/frozen frames.
@@ -114,6 +147,35 @@ Use `--start/--end` for a named moment ("around 2:30", "the intro") or any video
 ## Transcript-cue frames
 
 Scene/keyframe selection can miss moments a presenter *flags* verbally ("look here", "notice this") because pointing at a slide is a low visual change. Read the transcript, pick those moments (your judgment, not a regex), then re-run with `--timestamps 4:32,7:10` pointed at the already-downloaded local file.
+
+## Camera originals, BRAW, and proxies
+
+Use a generated `.mov` or other standard proxy for visual analysis when the
+camera original cannot be decoded reliably. Use the original file or its
+companion WAV for audio only when the local tools can read it. Preserve the
+camera-original filename as the media identity in manifests, selects, XML, and
+Resolve imports; record the proxy path separately and map the proxy-derived
+report back to that original. Never rename or move originals to make analysis
+convenient.
+
+State the boundary precisely: if frames came from a proxy, say **“visual
+analysis from proxy mapped to the BRAW original,”** not “BRAW decoded” or “raw
+analyzed.” Confirm proxy-to-original mapping before editing or relinking.
+
+## Multi-camera date and chronology audits
+
+Treat filesystem dates, camera dates, and inferred clock offsets as hypotheses,
+not trip dates. Group adjacent clips into camera batches, inspect midpoint
+frames across the full candidate batch (plus detailed frames from representative
+start/middle/end clips), and compare visible places, daylight, wardrobe, spoken
+clues, and known itinerary facts. Record the evidence and confidence for every
+date assignment.
+
+Do not merge camera batches into a day merely because a calculated offset
+matches. Require independent visual, audio, or itinerary corroboration.
+Preserve rejected or superseded mappings with an explicit status and reason;
+do not silently overwrite them. If the evidence only excludes a day, report
+that exclusion without inventing a replacement date.
 
 ## Production / QA modes (the differentiator)
 

@@ -1,6 +1,6 @@
 # Claude Cuts Video
 
-**Claude watches your talking-head video and cuts out the dead air — into a tightened, editor-ready timeline.**
+**Claude watches your talking-head video and cuts out the dead air — into a tightened timeline for your editor.**
 
 Point it at a local file (or a URL): it transcribes locally, finds the dead air and scene changes, and exports a **cut timeline** you drop straight into DaVinci Resolve or Premiere. It can also just *watch* — answer questions about any video from real frames plus a transcript.
 
@@ -68,6 +68,11 @@ timeline with markers (`my-cut.markers.xml`). Existing exports are never
 overwritten; a numbered filename is used instead. Premiere (`premiere-csv`) and
 Final Cut (`fcpxml`) are supported too — see
 [`docs/EDITOR-INTEGRATION.md`](docs/EDITOR-INTEGRATION.md).
+
+Those exports are single-source timelines. For combined multi-source edits,
+especially timelines that reuse clips, use the documented Resolve scripting
+workflow and verify the result in the target Resolve version before calling it
+editor-ready.
 
 ## Production / QA modes
 

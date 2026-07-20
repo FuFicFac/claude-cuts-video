@@ -30,6 +30,12 @@ def is_url(source: str) -> bool:
     return parsed.scheme in ("http", "https") and bool(parsed.netloc)
 
 
+def _is_youtube_url(source: str) -> bool:
+    """Return True only for normal public YouTube hostnames."""
+    host = (urlparse(source).hostname or "").lower().rstrip(".")
+    return host == "youtu.be" or host == "youtube.com" or host.endswith(".youtube.com")
+
+
 def resolve_local(path: str) -> dict:
     p = Path(path).expanduser().resolve()
     if not p.exists():
@@ -76,6 +82,25 @@ def _require_ytdlp() -> None:
         raise SystemExit("yt-dlp not found. Run doctor.py.")
 
 
+def _run_ytdlp(cmd: list[str]) -> None:
+    subprocess.run(cmd, stdout=sys.stderr, stderr=sys.stderr)
+
+
+def _clean_partial_downloads(out_dir: Path) -> None:
+    """Remove only incomplete yt-dlp state before a controlled retry."""
+    for pattern in ("video*.part", "video*.ytdl"):
+        for path in out_dir.glob(pattern):
+            path.unlink(missing_ok=True)
+
+
+def _retry_notice() -> None:
+    print(
+        "[watch] primary YouTube acquisition produced no usable output; "
+        "retrying with the public Android client…",
+        file=sys.stderr,
+    )
+
+
 def acquire(source: str, out_dir: Path, *, want_video: bool, audio_only: bool = False) -> dict:
     out_dir = Path(out_dir)
     if not is_url(source):
@@ -90,7 +115,16 @@ def acquire(source: str, out_dir: Path, *, want_video: bool, audio_only: bool = 
     if not want_video:
         cmd = ["yt-dlp", "--skip-download", "--write-info-json", *_SUB_FLAGS,
                "--no-playlist", "--ignore-errors", "-o", template, "--", source]
-        subprocess.run(cmd, stdout=sys.stderr, stderr=sys.stderr)
+        _run_ytdlp(cmd)
+        if (_is_youtube_url(source)
+                and not (out_dir / "video.info.json").exists()
+                and _pick_subtitle(out_dir) is None):
+            _clean_partial_downloads(out_dir)
+            _retry_notice()
+            fallback = ["yt-dlp", "--extractor-args", "youtube:player_client=android",
+                        "--skip-download", "--write-info-json", *_SUB_FLAGS,
+                        "--no-playlist", "--ignore-errors", "-o", template, "--", source]
+            _run_ytdlp(fallback)
         return {"video_path": None, "audio_path": None,
                 "subtitle_path": _sub_or_none(out_dir),
                 "info": _read_info(out_dir / "video.info.json", source),
@@ -98,8 +132,17 @@ def acquire(source: str, out_dir: Path, *, want_video: bool, audio_only: bool = 
 
     if audio_only:
         cmd = base + ["-f", "ba/bestaudio", "--", source]
-        subprocess.run(cmd, stdout=sys.stderr, stderr=sys.stderr)
+        _run_ytdlp(cmd)
         audio = _pick(out_dir, AUDIO_EXTS)
+        if audio is None and _is_youtube_url(source):
+            _clean_partial_downloads(out_dir)
+            _retry_notice()
+            fallback = ["yt-dlp", "--extractor-args", "youtube:player_client=android",
+                        "--write-info-json", *_SUB_FLAGS, "--no-playlist",
+                        "--ignore-errors", "-o", template,
+                        "-f", "ba/bestaudio/best", "--", source]
+            _run_ytdlp(fallback)
+            audio = _pick(out_dir, AUDIO_EXTS)
         if audio is None:
             raise SystemExit(f"yt-dlp produced no audio file in {out_dir}")
         return {"video_path": None, "audio_path": str(audio),
@@ -109,8 +152,17 @@ def acquire(source: str, out_dir: Path, *, want_video: bool, audio_only: bool = 
 
     cmd = base + ["-N", "8", "-f", "bv*[height<=720]+ba/b[height<=720]/bv+ba/b",
                   "--merge-output-format", "mp4", "--", source]
-    subprocess.run(cmd, stdout=sys.stderr, stderr=sys.stderr)
+    _run_ytdlp(cmd)
     video = _pick(out_dir, VIDEO_EXTS)
+    if video is None and _is_youtube_url(source):
+        _clean_partial_downloads(out_dir)
+        _retry_notice()
+        fallback = ["yt-dlp", "--extractor-args", "youtube:player_client=android",
+                    "--write-info-json", *_SUB_FLAGS, "--no-playlist",
+                    "--ignore-errors", "-o", template,
+                    "-f", "best[height<=720]/best", "--", source]
+        _run_ytdlp(fallback)
+        video = _pick(out_dir, VIDEO_EXTS)
     if video is None:
         raise SystemExit(f"yt-dlp did not produce a video file in {out_dir}")
     return {"video_path": str(video), "audio_path": None,

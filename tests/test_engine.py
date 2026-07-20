@@ -230,6 +230,45 @@ def test_acquire_audio_only(tmp_path, monkeypatch):
     assert res["video_path"] is None
 
 
+def test_acquire_youtube_retries_with_public_android_client(tmp_path, monkeypatch):
+    out = tmp_path / "dl"
+    calls = []
+
+    def fake_run(cmd, *a, **k):
+        calls.append(cmd)
+        if "youtube:player_client=android" in cmd:
+            (out / "video.mp4").write_bytes(b"\x00")
+        class R:
+            returncode = 0
+        return R()
+
+    monkeypatch.setattr(acquire.shutil, "which", lambda n: "/usr/bin/yt-dlp")
+    monkeypatch.setattr(acquire.subprocess, "run", fake_run)
+    res = acquire.acquire("https://youtu.be/abc123", out, want_video=True)
+    assert res["video_path"] and res["video_path"].endswith(".mp4")
+    assert len(calls) == 2
+    assert "youtube:player_client=android" not in calls[0]
+    assert "youtube:player_client=android" in calls[1]
+    assert "best[height<=720]/best" in calls[1]
+
+
+def test_acquire_non_youtube_failure_does_not_use_youtube_fallback(tmp_path, monkeypatch):
+    calls = []
+
+    def fake_run(cmd, *a, **k):
+        calls.append(cmd)
+        class R:
+            returncode = 1
+        return R()
+
+    monkeypatch.setattr(acquire.shutil, "which", lambda n: "/usr/bin/yt-dlp")
+    monkeypatch.setattr(acquire.subprocess, "run", fake_run)
+    with pytest.raises(SystemExit):
+        acquire.acquire("https://example.com/video", tmp_path / "dl", want_video=True)
+    assert len(calls) == 1
+    assert all("youtube:player_client=android" not in cmd for cmd in calls)
+
+
 # --------------------------------------------------------------- doctor
 def test_doctor_report_shape():
     r = doctor.report()
