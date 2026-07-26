@@ -74,6 +74,46 @@ especially timelines that reuse clips, use the documented Resolve scripting
 workflow and verify the result in the target Resolve version before calling it
 editor-ready.
 
+### Where the output lands
+
+The timeline is written **into the footage's own folder, right beside the
+clips** — not into a subfolder, and not into a temp dir. An FCP7 XML separated
+from the media it references imports offline in Resolve, forces a manual relink,
+and can crash on the relink. Everything else from the job — report, cut notes,
+and the preserved `analysis/` work dir with frames and transcript — belongs in
+one subfolder inside that same folder:
+
+```text
+My Footage/
+  take.mp4
+  take.cut.xml          ← import this
+  take Cut Notes/
+    README.md  CUT-NOTES.md  report.md
+    analysis/           ← frames, transcript, report.json — reuse, don't delete
+```
+
+Point `--out-dir` at that subfolder up front; `--export` always writes beside the
+source regardless, so the split falls out on its own.
+
+The deliverable is the **XML, not a render.** The skill will not produce an MP4
+unless you explicitly ask for one — you fine-cut from the originals.
+
+## Talking-head cleanup: measure before you cut
+
+The `--silence-db` default of `-30` assumes a hot, normalized track. OBS and
+USB-mic recordings often peak near `-18 dB` with speech living between `-25` and
+`-40 dB`, which puts a `-30 dB` gate *inside the speech band* — it flags the
+talking as silence and shreds the timeline. Measure first:
+
+```bash
+ffmpeg -hide_banner -nostats -i take.mp4 -map 0:a:0 -af volumedetect -f null - 2>&1 | grep volume
+```
+
+then sweep `silencedetect` thresholds and take the knee where the total stops
+moving. On a real 10:40 take the default produced 252 cuts and called 86% of the
+video silent; at a measured `-45 dB` it produced 21 cuts and 7.7%. Full procedure
+in the skill's **Talking-head protocol**.
+
 ## Production / QA modes
 
 Point it at footage *you* made:

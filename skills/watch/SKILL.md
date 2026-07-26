@@ -92,6 +92,75 @@ Transcribing a long video is a slow local GPU job. The engine is built so an int
 
 **To recover an interrupted run, just run the exact same command again.** It will reuse the finished transcription and complete in seconds, leaving `report.md` in the work dir. If whisper finished but you only have `whisper_out.json`, rerunning the same command reassembles the report from it.
 
+## Where the deliverables go (HARD RULE — do not improvise)
+
+Any job that produces an edit from a **local** source has exactly two output
+locations, both **inside the footage's own folder**. Never a sibling folder next
+to the footage folder, never left in a temp/scratch dir.
+
+**1. The importable timeline goes in the footage folder root, beside the clips.**
+
+```text
+<Footage Folder>/
+  my-clip.mp4              ← the original, never moved or renamed
+  my-clip.cut.xml          ← the deliverable, RIGHT HERE next to the media
+  selects.csv              ← multi-source jobs only
+```
+
+The XML/EDL the editor actually opens must be co-located with the media it
+references. When it is separated from the clips, Resolve imports every item
+**offline**, forces a manual relink, and then crashes during the relink. This is
+not theoretical — it happened twice on a real cut. Co-location lets it link on
+import with no relink step.
+
+**2. Everything else goes in ONE subfolder inside that same folder.**
+
+```text
+<Footage Folder>/
+  my-clip.mp4
+  my-clip.cut.xml
+  my-clip Cut Notes/       ← or "<Project> Edit/" for a multi-source project
+    README.md              ← what this cut is, params used, how to reuse it
+    report.md              ← the watch report
+    CUT-NOTES.md           ← the removed-span list / paper edit / selects
+    analysis/              ← work dir: frames, transcript, report.json, whisper_out.json
+```
+
+Point `--out-dir` at that subfolder up front so nothing is ever stranded in
+scratch. `--export` always writes beside the source regardless of `--out-dir`, so
+the two locations fall out correctly on their own.
+
+**`analysis/` is a preserved artifact, not garbage.** The frames and transcript
+are the expensive part of the job. Keeping them lets another agent re-cut the
+same footage without re-watching or re-transcribing it. Deleting the breakdown or
+abandoning it in temp is a defect — the "Clean up" section below applies only to
+throwaway Q&A passes, never to a delivered edit.
+
+## Deliverable default — XML, never a render (HARD RULE)
+
+When the task is to **build an edit** from footage, the deliverable is the
+**editable XML timeline** (FCP7 xmeml referencing the ORIGINAL files, with exact
+on-disk filenames as media identity) plus the notes folder. **Hand that over and
+stop.** Do not render an MP4, a mezzanine, or a "rough cut" file. The user
+fine-cuts from the originals; a baked render is wasted time, wasted disk, and the
+wrong resolution.
+
+Render a video file **only** when the user explicitly asks for one in that same
+request. Never render "to be helpful," never to show the cut — the XML *is* the
+cut. Validate with `xmllint --noout` and label the result "structurally valid
+FCP7 XML; NLE import unverified" unless a live import was actually checked.
+
+## Delegation (multi-agent hosts)
+
+On hosts that support subagents (Claude Code `Agent` tool or similar), split the work by what it actually needs — judgment vs. mechanics:
+
+- **Mechanics → cheapest agent (e.g. Haiku).** Dispatch to a subagent: running `doctor.py`, `watch.py` (download, frame extraction, transcription), export commands (`--export …`), focused re-runs (`--timestamps`, `--resolution 1024`), and Resolve scripts. Give it the exact commands; it runs them and reports back paths/output. Zero editorial latitude.
+- **Judgment → the director model (the one the user is talking to).** The director reads the **raw transcript** and **every frame** itself and makes every editorial call — cut lists, QA verdicts, pacing, continuity. Do not delegate judgment, and do not interpose a summarizing relay between the director and the transcript: paraphrase destroys the exact wording and timestamps cut decisions depend on.
+- **Do not gate frame-reading on the transcript when acting as editor.** Transcript-first triage is fine for cheap Q&A ("what's this video about"), but for any production/QA/editing mode the frames are the editing surface — the director views the full frame set at the chosen detail level. The expensive part is the product; spend there, save on mechanics.
+- The economics: frames dominate token cost and must be seen by whoever judges. The win from delegation is keeping the director's context clean of command output and pipeline noise — reserved for what appears on screen.
+
+On single-agent hosts, ignore this section and do everything inline as described below.
+
 ## Building an edit? Read the editorial doctrine first
 
 When the task is **assembling an edit** from the user's footage — a documentary, travel piece, recap, montage, or any multi-clip cut (not just watching/QA-ing one video) — read `references/editorial-doctrine.md` (sibling of this file: `SKILL_DIR/references/editorial-doctrine.md`) **before designing the cut**. It defines: lifted narration (the user's own in-field voice over B-roll — hunt for it first), sibling audio files as timeline media with real handles, the documentary grammar catalog (J/L cuts, nat swells, cutaways, callbacks, readable-text breakouts) and its content-type scoping, the editable-delivery contract (original media + split audio tracks + individual alpha graphics — never a flattened premix), and the self-contained Resolve Package handoff format. The delivery contract is not optional: an edit delivered as a flat render or against re-encoded intermediates is an unfinished job.
@@ -113,7 +182,21 @@ offline clips” until the timeline has been imported and checked in the user's
 actual Resolve version.
 
 **For a combined multi-source timeline, especially one that reuses source
-files, do not rely on one-step FCP7 XML import.** Use
+files, do not rely on one-step FCP7 XML import.** Building the timeline live
+through Resolve's scripting API is the reliable path and should be the default
+whenever Resolve is open with a project — it preloads media and appends clips
+directly, sidestepping the fragile import entirely. Validate the selects CSV
+headlessly first with `--preflight-only` (no Resolve needed). Set:
+
+```bash
+export RESOLVE_SCRIPT_API="/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting"
+export RESOLVE_SCRIPT_LIB="/Applications/DaVinci Resolve/DaVinci Resolve.app/Contents/Libraries/Fusion/fusionscript.so"
+export PYTHONPATH="$RESOLVE_SCRIPT_API/Modules/:$PYTHONPATH"
+```
+
+Media import off an external footage drive is slow — run the builder in the
+background, never on a short foreground timeout. Still drop the importable XML in
+the footage folder alongside the media as a fallback. Use
 `resolve_multisource_timeline.py`: give it a selects CSV, a flat media folder (or
 symlink bridge), and the target timeline name. The script preloads every unique
 source, appends every select individually so Resolve cannot collapse repeated
@@ -139,6 +222,10 @@ FCP7 markers are one color; for color-coded markers on an existing timeline use
 `fcpxml` are also available — full per-editor steps in
 `docs/EDITOR-INTEGRATION.md`. For render-QA add `--export-types
 scene,silence,speech,black,frozen` to also mark dropped/frozen frames.
+
+## Travel editorial styles
+
+For travel-footage editing, read `TRAVEL-EDITORIAL-PLAYBOOK.md` (repo `docs/`, or `docs/` beside this SKILL.md in a flat skill install) — four named styles (Verite Wander, Essay Route, Visual Poem, Kinetic Vlog), each with `--analyze` parameter presets, ASL targets, director judgment rules, a log to radio-cut to assembly pipeline mapped to this tool, and the house marker taxonomy.
 
 ## Read the frames, then answer
 
@@ -189,9 +276,75 @@ that exclusion without inventing a replacement date.
 - **hook-analysis** — **[heuristic review]** first 3–10s (`--start 0 --end 10 --allow-fast`): does it stop the scroll? First frame, motion, on-screen text, spoken hook.
 - **pacing-review** — scene-change density from the extraction timestamps **[measured-ish]** + **[heuristic]** flag long static stretches / rapid-cut fatigue.
 - **continuity-check** — **[heuristic review]** multi-shot / AI sequences: does the set/subject stay consistent shot-to-shot? Use `--timestamps` at each shot boundary. Agent judgment, not a metric.
-- **talking-head-cleanup** — **[measured]** dead-air via `--analyze` → cut candidates as `MM:SS–MM:SS`; **[heuristic]** filler / restarts from the transcript.
+- **talking-head-cleanup** — **[measured]** dead-air via `--analyze` → cut candidates as `MM:SS–MM:SS`; **[heuristic]** filler / restarts from the transcript. Full procedure in **Talking-head protocol** below — do not run it from this bullet alone.
 - **screen-recording-diagnosis** — **[heuristic review]** `efficient` keyframes; identify each UI state / step. Good for tutorials and bug repros.
 - **ai-shot-eval** — **[heuristic review]** generated clips: flag likely artifacts, morphing hands, warping. Temporal flicker is NOT reliably provable from sampled frames — say so; `--analyze` freezedetect only catches fully-frozen shots.
+
+## Talking-head protocol
+
+A single-source, single-speaker take (OBS/webcam recording, screen-share
+commentary, podcast video). The job is to strip dead air without shredding the
+delivery, and hand back an editable timeline.
+
+**Step 1 — measure the audio floor before you cut. Never trust the default.**
+The `--silence-db` default of `-30` assumes a hot, normalized track. Real OBS and
+USB-mic recordings often peak around `-18 dB` with speech living at `-25` to
+`-40 dB`, which puts a `-30 dB` gate *inside the speech band* — it will classify
+most of the talking as silence and produce a shredded, unusable timeline.
+
+```bash
+ffmpeg -hide_banner -nostats -i "take.mp4" -map 0:a:0 -af volumedetect -f null - 2>&1 | grep -E "mean_volume|max_volume"
+```
+
+Then sweep a few thresholds and pick where the curve flattens — that knee is the
+real noise floor, below the quietest speech:
+
+```bash
+for DB in -35 -40 -45 -50 -55; do
+  echo -n "${DB}dB "
+  ffmpeg -hide_banner -nostats -i "take.mp4" -map 0:a:0 \
+    -af "silencedetect=noise=${DB}dB:d=0.6" -f null - 2>&1 |
+    grep -o "silence_duration: [0-9.]*" | awk '{s+=$2} END {printf "%.1fs silence\n", s}'
+done
+```
+
+**Sanity check the result before exporting.** For an unscripted single-speaker
+take, removable dead air normally lands somewhere between **5% and 25% of
+runtime** — a fluent speaker who barely pauses sits at the low end, and that is a
+real result, not a failure. The signal that the threshold is *wrong* is a wildly
+high number: if the detector claims 50%+ of a talking video is silence, it is
+gating inside the speech band — go lower. A number under ~2% usually means the
+gate is below the noise floor — go higher. Report the percentage you landed on
+rather than tuning until you hit a target.
+
+**Step 2 — cut with the measured values and generous padding.** Padding is what
+keeps breaths and word tails intact; `0.25s` is a good floor for speech, and a
+`--cut-min` of `0.4` stops the timeline filling with sub-half-second nicks that
+read as glitches rather than edits.
+
+```bash
+python3 "$SKILL_DIR/scripts/watch.py" "take.mp4" \
+  --detail efficient --analyze --export fcp7-cut \
+  --silence-db -45 --min-silence 0.6 --cut-pad 0.25 --cut-min 0.4 \
+  --out-dir "<Footage Folder>/take Cut Notes/analysis" \
+  --out "<Footage Folder>/take Cut Notes/report.md"
+```
+
+Frames are cheap value on a static talking head — `efficient` is the right
+detail. Bump it only when the take includes screen-share or B-roll segments you
+actually need to see.
+
+**Step 3 — the editorial pass is yours, not the detector's.** Silence removal is
+mechanical; it cannot hear a false start. Read the transcript and log, as
+timestamps in `CUT-NOTES.md`, the things the gate will never catch: restarts and
+re-takes of the same line, verbal fillers, tangents that break the throughline,
+and any place the speaker says "let me start over." Recommend them; do not
+silently bake them into the XML, because the user is the one who decides whether
+a tangent stays.
+
+**Step 4 — deliver per the hard rules above:** `take.cut.xml` in the footage
+folder root, everything else in `take Cut Notes/`, no rendered MP4. Report the
+before/after runtime and the parameters used, so the cut is reproducible.
 
 ## Token efficiency
 
@@ -199,7 +352,13 @@ Frames dominate cost: ~80 frames @512px ≈ 50–80k image tokens; transcript is
 
 ## Clean up
 
-The report prints a working directory. If the user won't ask follow-ups, delete it: `rm -rf <dir>`.
+The report prints a working directory. For a **throwaway pass** — a one-off "what
+is this video about", a QA look, a URL you won't revisit — delete it when the
+user won't ask follow-ups: `rm -rf <dir>`.
+
+**Never delete the work dir of a delivered edit.** If the job produced a
+timeline, the work dir is `analysis/` inside the notes folder and it is part of
+the deliverable — see "Where the deliverables go" above.
 
 ## Security & Permissions
 

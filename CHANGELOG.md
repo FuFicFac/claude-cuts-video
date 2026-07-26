@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.3.0
+
+- **Deliverable layout is now a hard rule in the skill.** For any local-source
+  edit: the importable timeline (`*.cut.xml` / `*.markers.xml` / EDL) goes in the
+  **footage folder root, beside the clips**, and everything else — report, cut
+  notes, and the `analysis/` work dir — goes in **one subfolder inside that same
+  folder**. An XML separated from its media imports offline in Resolve, forces a
+  manual relink, and crashes on it.
+- **`analysis/` is a preserved artifact, not scratch.** Frames and transcript are
+  the expensive part of a job; keeping them lets another pass re-cut without
+  re-watching or re-transcribing. "Clean up" now applies only to throwaway
+  Q&A/QA passes.
+- **XML, never a render.** Documented as a hard rule: the editable timeline is
+  the deliverable. Render a video file only on an explicit request.
+- **Added the talking-head protocol.** A full four-step procedure replacing the
+  one-line QA-mode bullet: measure the audio floor with `volumedetect` and a
+  threshold sweep *before* cutting, because the `--silence-db -30` default sits
+  inside the speech band of a typical OBS/USB-mic recording and shreds the
+  timeline; sanity-check the removal percentage; cut with measured values and
+  `--cut-pad 0.25`; then do the false-start/filler pass by hand.
+- **Fixed FCP7 `pathurl` form** — now `file:///…` instead of
+  `file://localhost/…`, in both the marker and cut exporters.
+- Documented the Resolve scripting-API path (env vars, `--preflight-only`) as the
+  default for multi-source timelines instead of one-step XML import.
+
 ## 0.2.1
 
 - **Crash-safe, resumable transcription.** The work dir is now stable per source

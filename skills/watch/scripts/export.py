@@ -262,7 +262,7 @@ def _probe_media(path: str) -> dict:
 
 def to_fcp7_xml(report: dict, markers: list[dict], fps: float) -> str:
     """FCP7 xmeml (v5) timeline that references the source video and carries the
-    markers — the format ButterCut uses for Resolve, imported as a real timeline
+    markers — a standard FCP7/Resolve marker format, imported as a real timeline
     (no offline clips). Needs a local source file to reference."""
     src = report.get("source")
     if not src or not Path(str(src)).exists():
@@ -275,7 +275,7 @@ def to_fcp7_xml(report: dict, markers: list[dict], fps: float) -> str:
     dur_f = max(1, int(round(total * vfps)))
     filename = Path(str(src)).name
     title = (report.get("info") or {}).get("title") or filename
-    pathurl = "file://localhost" + pathname2url(str(Path(str(src)).resolve()))
+    pathurl = "file://" + pathname2url(str(Path(str(src)).resolve()))
     has_audio = m["has_audio"]
     positions = unique_frame_positions(markers, vfps)
 
@@ -366,7 +366,7 @@ def kept_segments(duration: float, silences: list[dict], *,
 def to_fcp7_cut(report: dict, markers: list[dict], fps: float, *,
                 pad: float = 0.2, min_removable: float = 0.3) -> str:
     """FCP7 xmeml timeline with the dead air CUT OUT — the kept segments laid
-    back-to-back into a tightened edit (same idea as ButterCut). Needs a local
+    back-to-back into a tightened edit. Needs a local
     source file and `--analyze` silence data in the report."""
     if "analysis" not in report:
         raise SystemExit(
@@ -383,7 +383,7 @@ def to_fcp7_cut(report: dict, markers: list[dict], fps: float, *,
     src_dur_f = max(1, int(round(total * vfps)))
     filename = Path(str(src)).name
     title = (report.get("info") or {}).get("title") or filename
-    pathurl = "file://localhost" + pathname2url(str(Path(str(src)).resolve()))
+    pathurl = "file://" + pathname2url(str(Path(str(src)).resolve()))
     has_audio = m["has_audio"]
 
     silences = (report.get("analysis") or {}).get("silence") or []
