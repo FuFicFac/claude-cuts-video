@@ -181,12 +181,31 @@ parsing as structural validation only: do not promise “Resolve-ready” or “
 offline clips” until the timeline has been imported and checked in the user's
 actual Resolve version.
 
+**FCP7-XML silent-audio trap (mp4/AAC sources, confirmed 2026-08-25).** xmeml
+cannot describe the source's channel layout, so Resolve can import a `.cut.xml`
+with every audio clipitem present, linked, and enabled — but mapped
+`{"channel_idx":[1],"type":"mono"}`, which on an AAC stereo source plays
+SILENT with no waveform. The same spans appended through the scripting API map
+stereo `[1,2]` and play correctly. Consequences: when Resolve is open, build
+the timeline via the API even for a single source (`resolve_build_cut.py`-style
+cutplan; the XML stays beside the media as the archive/portable fallback), and
+when a user reports "clips imported but no sound," check
+`TimelineItem.GetSourceAudioChannelMapping()` before anything else — this
+mapping is the usual culprit, not offline media.
+
 **For a combined multi-source timeline, especially one that reuses source
 files, do not rely on one-step FCP7 XML import.** Building the timeline live
 through Resolve's scripting API is the reliable path and should be the default
 whenever Resolve is open with a project — it preloads media and appends clips
 directly, sidestepping the fragile import entirely. Validate the selects CSV
-headlessly first with `--preflight-only` (no Resolve needed). Set:
+headlessly first with `--preflight-only` (no Resolve needed).
+
+**Page sensitivity (confirmed 2026-08-25):** the API connects from any Resolve
+page, but timeline-level calls (`GetItemListInTrack`, markers, appends) are
+flaky on the **Cut page** — they can return stale or empty results. Edit,
+Media, and Color are reliable. Every script should call
+`resolve.OpenPage("edit")` immediately after connecting so the user's current
+page never matters; do not ask the user to switch pages manually. Set:
 
 ```bash
 export RESOLVE_SCRIPT_API="/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting"

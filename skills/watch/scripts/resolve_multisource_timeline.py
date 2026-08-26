@@ -110,6 +110,12 @@ def get_resolve():
             "Could not connect to DaVinci Resolve. Start Resolve and enable "
             "Preferences > System > General > External scripting using: Local."
         )
+    # Timeline API calls are flaky on the Cut page — normalize to Edit so the
+    # user's current page never matters (confirmed 2026-08-25).
+    try:
+        resolve.OpenPage("edit")
+    except Exception:
+        pass
     return resolve
 
 
@@ -298,3 +304,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
