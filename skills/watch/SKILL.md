@@ -193,6 +193,19 @@ when a user reports "clips imported but no sound," check
 `TimelineItem.GetSourceAudioChannelMapping()` before anything else — this
 mapping is the usual culprit, not offline media.
 
+**Deeper failure — Resolve refuses the AAC entirely (confirmed 2026-08-25b).**
+If even the RAW CLIP is silent in the source viewer and an audio-only render of
+any timeline measures −91 dB (use `volumedetect`), the channel mapping is a red
+herring: Resolve's decoder is returning zeroes for that AAC stream while
+ffmpeg/Finder decode it fine (seen on a StreamYard/OBS livestream recording,
+vanilla AAC-LC on paper; a fresh copy re-imported under a new name stays
+silent, so it is not a stale cache). Fix: remux with untouched video and PCM
+audio — `ffmpeg -i in.mp4 -map 0:v:0 -map 0:a:0 -c:v copy -c:a pcm_s16le
+out.mov` (seconds of work) — verify with an audio-only render measured by
+volumedetect, then cut against the PCM file as the edit master and keep the
+original mp4 as the archive. The render-and-measure loop is the diagnostic:
+never conclude "audio works" from item counts or channel mappings alone.
+
 **For a combined multi-source timeline, especially one that reuses source
 files, do not rely on one-step FCP7 XML import.** Building the timeline live
 through Resolve's scripting API is the reliable path and should be the default
